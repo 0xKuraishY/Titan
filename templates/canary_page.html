@@ -1,0 +1,196 @@
+{% extends "base.html" %}
+{% block title %}Canary Tokens{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <div class="page-title">Canary Tokens</div>
+        <div class="page-subtitle">{{ 'Lures deployed on endpoints to detect attacker activity.' if lang=='en' else 'Leurres déployés sur les endpoints pour détecter l\'activité d\'un attaquant.' }}</div>
+    </div>
+    <div style="display: flex; align-items: center; gap: 8px;">
+        <div id="alert-badge" style="display: none; padding: 6px 12px; background: var(--danger-dim); border: 1px solid rgba(184,32,32,0.25); border-radius: 2px; color: var(--danger); font-family: 'Helvetica', monospace; font-size: 10px; font-weight: 600; letter-spacing: 0.08em; animation: pulse 2s infinite;">
+            <i class="fa-solid fa-bell" style="margin-right: 6px;"></i><span id="alert-count">0</span> DÉCLENCHÉ(S)
+        </div>
+        <button onclick="loadTokens()" class="btn btn-ghost">
+            <i class="fa-solid fa-rotate"></i>
+            {{ 'Refresh' if lang=='en' else 'Rafraîchir' }}
+        </button>
+    </div>
+</div>
+
+<div style="display: grid; grid-template-columns: 1fr 360px; gap: 20px;">
+
+    <!-- Token list -->
+    <div>
+        <div class="section-label">{{ 'Deployed tokens' if lang=='en' else 'Tokens déployés' }}</div>
+        <div id="tokens-list" style="display: flex; flex-direction: column; gap: 8px;">
+            <div style="padding: 60px; text-align: center; color: var(--text-3); background: var(--surface-2); border: 1px solid var(--border); border-radius: 3px;">
+                <i class="fa-solid fa-circle-notch fa-spin" style="font-size: 20px; opacity: 0.4; display: block; margin-bottom: 12px;"></i>
+                <span style="font-size: 12px;">{{ 'Loading…' if lang=='en' else 'Chargement…' }}</span>
+            </div>
+        </div>
+    </div>
+
+    <!-- Create form -->
+    <div>
+        <div class="section-label">{{ 'Create a canary' if lang=='en' else 'Créer un canary' }}</div>
+        <div class="card" style="position: sticky; top: 0;">
+            <div class="card-header">
+                <div style="display: flex; align-items: center; gap: 8px;">
+                    <div class="stat-icon" style="width: 28px; height: 28px; background: var(--accent-dim); border-color: rgba(196,74,10,0.2); color: var(--accent);">
+                        <i class="fa-solid fa-bell" style="font-size: 11px;"></i>
+                    </div>
+                    <div class="card-title">{{ 'New canary' if lang=='en' else 'Nouveau canary' }}</div>
+                </div>
+            </div>
+            <div style="padding: 16px; display: flex; flex-direction: column; gap: 14px;">
+
+                <div class="form-group">
+                    <label class="form-label">{{ 'Lure name' if lang=='en' else 'Nom du leurre' }} *</label>
+                    <input id="c-name" class="form-input" placeholder="Budget_2025.xlsx">
+                </div>
+
+                <div class="form-group">
+                    <label class="form-label">{{ 'Lure type' if lang=='en' else 'Type de leurre' }}</label>
+                    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 6px;">
+                        <div onclick="selType('url',this)" class="type-card" style="border: 1px solid var(--accent); background: var(--accent-dim); border-radius: 2px; padding: 10px 8px; cursor: pointer; text-align: center; transition: all .12s;">
+                            <div style="font-size: 18px; margin-bottom: 4px;">🔗</div>
+                            <div style="font-size: 11px; font-weight: 700; color: var(--text-1); font-family: 'Hanken Grotesk', sans-serif; text-transform: none; letter-spacing: 0.04em;">URL Canary</div>
+                            <div style="font-size: 10px; color: var(--text-3); margin-top: 2px;">{{ 'Tracked link' if lang=='en' else 'Lien surveillé' }}</div>
+                        </div>
+                        <div onclick="selType('passwords',this)" class="type-card" style="border: 1px solid var(--border); background: transparent; border-radius: 2px; padding: 10px 8px; cursor: pointer; text-align: center; transition: all .12s;">
+                            <div style="font-size: 18px; margin-bottom: 4px;">🔑</div>
+                            <div style="font-size: 11px; font-weight: 700; color: var(--text-1); font-family: 'Hanken Grotesk', sans-serif; text-transform: none; letter-spacing: 0.04em;">{{ 'Fake Passwords' if lang=='en' else 'Faux Passwords' }}</div>
+                            <div style="font-size: 10px; color: var(--text-3); margin-top: 2px;">passwords.txt</div>
+                        </div>
+                        <div onclick="selType('word',this)" class="type-card" style="border: 1px solid var(--border); background: transparent; border-radius: 2px; padding: 10px 8px; cursor: pointer; text-align: center; transition: all .12s;">
+                            <div style="font-size: 18px; margin-bottom: 4px;">📄</div>
+                            <div style="font-size: 11px; font-weight: 700; color: var(--text-1); font-family: 'Hanken Grotesk', sans-serif; text-transform: none; letter-spacing: 0.04em;">{{ 'Decoy Doc' if lang=='en' else 'Document Leurre' }}</div>
+                            <div style="font-size: 10px; color: var(--text-3); margin-top: 2px;">{{ 'Bait file' if lang=='en' else 'Fichier appât' }}</div>
+                        </div>
+                        <div onclick="selType('ssh_key',this)" class="type-card" style="border: 1px solid var(--border); background: transparent; border-radius: 2px; padding: 10px 8px; cursor: pointer; text-align: center; transition: all .12s;">
+                            <div style="font-size: 18px; margin-bottom: 4px;">🗝️</div>
+                            <div style="font-size: 11px; font-weight: 700; color: var(--text-1); font-family: 'Hanken Grotesk', sans-serif; text-transform: none; letter-spacing: 0.04em;">{{ 'Fake SSH Key' if lang=='en' else 'Fausse Clé SSH' }}</div>
+                            <div style="font-size: 10px; color: var(--text-3); margin-top: 2px;">id_rsa</div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="form-group">
+                    <label class="form-label">{{ 'Description (optional)' if lang=='en' else 'Description (optionnel)' }}</label>
+                    <input id="c-desc" class="form-input" placeholder="{{ 'Deployment context…' if lang=='en' else 'Contexte de déploiement…' }}">
+                </div>
+
+                <div class="form-group">
+                    <label class="form-label">{{ 'Webhook (optional)' if lang=='en' else 'Webhook de notification (optionnel)' }}</label>
+                    <input id="c-webhook" type="url" class="form-input mono" style="font-size: 11px;" placeholder="https://hooks.slack.com/…">
+                </div>
+
+                <button onclick="createCanary()" class="btn btn-primary btn-block" style="background: var(--accent); padding: 10px;">
+                    <i class="fa-solid fa-bell"></i>
+                    {{ 'Generate Canary' if lang=='en' else 'Générer le Canary' }}
+                </button>
+            </div>
+
+            <div id="create-result" style="padding: 0 16px;"></div>
+
+            <div style="padding: 14px 16px; border-top: 1px solid var(--border);">
+                <div style="font-family: 'Hanken Grotesk', sans-serif; font-size: 13px; font-weight: 700; color: var(--text-2); text-transform: none; letter-spacing: 0.06em; margin-bottom: 10px;">{{ 'How to deploy' if lang=='en' else 'Comment déployer' }}</div>
+                <div style="display: flex; flex-direction: column; gap: 7px;">
+                    {% if lang == 'en' %}
+                        {% set deploy_steps = ['Create the canary and copy the generated URL', 'Drop it in a sensitive folder on the target', 'Any access triggers an alert in TITAN'] %}
+                    {% else %}
+                        {% set deploy_steps = ['Créez le canary et copiez l\'URL générée', 'Déposez-le dans un dossier sensible de la cible', 'Toute ouverture déclenche une alerte dans TITAN'] %}
+                    {% endif %}
+                    {% for step in deploy_steps %}
+                    <div style="display: flex; gap: 10px; align-items: flex-start;">
+                        <span style="font-family: 'Helvetica', monospace; font-size: 9px; font-weight: 700; color: var(--accent); margin-top: 1px; width: 14px; flex-shrink: 0;">{{ loop.index }}.</span>
+                        <span style="font-size: 11.5px; color: var(--text-2); line-height: 1.5;">{{ step }}</span>
+                    </div>
+                    {% endfor %}
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+let selectedType = 'url';
+function selType(t, el) {
+    selectedType = t;
+    document.querySelectorAll('.type-card').forEach(c => {
+        c.style.border = '1px solid var(--border)';
+        c.style.background = 'transparent';
+    });
+    el.style.border = '1px solid var(--accent)';
+    el.style.background = 'var(--accent-dim)';
+}
+
+async function loadTokens() {
+    try {
+        const r = await fetch('/api/canary/list');
+        const d = await r.json();
+        const list = document.getElementById('tokens-list');
+        const badge = document.getElementById('alert-badge');
+        const triggered = (d.tokens || []).filter(t => t.triggered_count > 0);
+        badge.style.display = triggered.length > 0 ? 'flex' : 'none';
+        document.getElementById('alert-count').textContent = triggered.reduce((s,t) => s + t.triggered_count, 0);
+
+        if (!d.tokens || !d.tokens.length) {
+            list.innerHTML = `<div style="padding:60px;text-align:center;color:var(--text-3);background:var(--surface-2);border:1px solid var(--border);border-radius:3px;">
+                <i class="fa-regular fa-bell-slash" style="font-size:28px;opacity:.3;display:block;margin-bottom:12px;"></i>
+                <span style="font-size:13px;">{{ 'No canary deployed' if lang=='en' else 'Aucun canary déployé' }}</span>
+            </div>`;
+            return;
+        }
+        list.innerHTML = d.tokens.map(t => `
+            <div class="card" style="padding:14px 16px;display:flex;align-items:flex-start;justify-content:space-between;gap:12px;${t.triggered_count > 0 ? 'border-left:3px solid var(--danger);' : ''}">
+                <div style="min-width:0;flex:1;">
+                    <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px;">
+                        <span style="font-weight:700;font-size:13px;color:var(--text-1);">${t.name}</span>
+                        <span class="badge badge-info">${t.type}</span>
+                        ${t.triggered_count > 0 ? `<span class="badge badge-critical">${t.triggered_count} HIT${t.triggered_count > 1 ? 'S' : ''}</span>` : ''}
+                    </div>
+                    ${t.token_value ? `<div class="mono" style="font-size:10px;color:var(--text-3);word-break:break-all;">${t.token_value}</div>` : ''}
+                    ${t.description ? `<div style="font-size:11px;color:var(--text-2);margin-top:4px;">${t.description}</div>` : ''}
+                </div>
+                <div style="display:flex;gap:6px;flex-shrink:0;">
+                    ${t.token_value ? `<button onclick="navigator.clipboard.writeText('${t.token_value}')" class="btn btn-ghost btn-sm"><i class="fa-solid fa-copy"></i></button>` : ''}
+                    <button onclick="deleteCanary(${t.id})" class="btn btn-danger btn-sm"><i class="fa-solid fa-trash"></i></button>
+                </div>
+            </div>
+        `).join('');
+    } catch(e) { console.error(e); }
+}
+
+async function createCanary() {
+    const name = document.getElementById('c-name').value.trim();
+    if (!name) { alert('{{ "Name required" if lang=="en" else "Nom requis" }}'); return; }
+    const payload = { name, type: selectedType, description: document.getElementById('c-desc').value, webhook_url: document.getElementById('c-webhook').value };
+    try {
+        const r = await fetch('/api/canary/create', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(payload) });
+        const d = await r.json();
+        const el = document.getElementById('create-result');
+        if (d.success) {
+            el.innerHTML = `<div style="padding:10px;background:var(--success-dim);border:1px solid rgba(29,122,64,0.2);border-radius:2px;margin-bottom:14px;">
+                <div style="font-family:'Helvetica',monospace;font-size:10px;color:var(--success);word-break:break-all;">${d.token_value || '{{ "Token created" if lang=="en" else "Token créé" }}'}</div>
+            </div>`;
+            document.getElementById('c-name').value = '';
+            loadTokens();
+        } else {
+            el.innerHTML = `<div style="padding:10px;background:var(--danger-dim);border:1px solid rgba(184,32,32,0.2);border-radius:2px;margin-bottom:14px;font-size:12px;color:var(--danger);">${d.error}</div>`;
+        }
+    } catch(e) { console.error(e); }
+}
+
+async function deleteCanary(id) {
+    if (!confirm('{{ "Delete this canary?" if lang=="en" else "Supprimer ce canary ?" }}')) return;
+    await fetch('/api/canary/delete/' + id, { method: 'DELETE' });
+    loadTokens();
+}
+
+loadTokens();
+</script>
+{% endblock %}

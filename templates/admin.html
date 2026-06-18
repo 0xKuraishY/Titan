@@ -1,0 +1,120 @@
+{% extends "base.html" %}
+{% block title %}{{ 'Administration' if lang=='en' else 'Administration' }}{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <div class="page-title">{{ 'IAM Center' if lang=='en' else 'Centre IAM' }}</div>
+        <div class="page-subtitle">{{ 'Identity & Access Management' }}</div>
+    </div>
+    <div style="display:flex;align-items:center;gap:8px;">
+        <div style="display:flex;align-items:center;gap:7px;padding:6px 12px;background:rgba(124,92,191,0.08);border:1px solid rgba(124,92,191,0.2);border-radius:2px;">
+            <i class="fa-solid fa-users" style="color:#7c5cbf;font-size:11px;"></i>
+            <span class="mono" style="font-weight:700;font-size:11px;color:#7c5cbf;letter-spacing:0.08em;">{{ users|length }} {{ 'ACCOUNTS' if lang=='en' else 'COMPTES' }}</span>
+        </div>
+        {% if unread_contacts > 0 %}
+        <a href="{{ url_for('admin_contacts') }}" style="display:flex;align-items:center;gap:7px;padding:6px 12px;background:var(--accent-dim);border:1px solid rgba(196,74,10,0.2);border-radius:2px;text-decoration:none;">
+            <i class="fa-solid fa-envelope" style="color:var(--accent);font-size:11px;"></i>
+            <span class="mono" style="font-weight:700;font-size:11px;color:var(--accent);">{{ unread_contacts }} MSG</span>
+        </a>
+        {% else %}
+        <a href="{{ url_for('admin_contacts') }}" class="btn btn-ghost btn-sm"><i class="fa-solid fa-envelope"></i> {{ 'Messages' }}</a>
+        {% endif %}
+    </div>
+</div>
+
+<!-- Create account -->
+<div class="card" style="margin-bottom:14px;">
+    <div class="card-header">
+        <div style="display:flex;align-items:center;gap:8px;">
+            <div class="stat-icon" style="width:28px;height:28px;background:var(--success-dim);border-color:rgba(29,122,64,0.2);color:var(--success);font-size:11px;"><i class="fa-solid fa-user-plus"></i></div>
+            <div class="card-title">{{ 'New user' if lang=='en' else 'Nouvel utilisateur' }}</div>
+        </div>
+    </div>
+    <div class="card-body">
+        <form action="{{ url_for('create_user') }}" method="POST">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <div style="display:grid;grid-template-columns:3fr 3fr 2fr 1fr;gap:12px;align-items:flex-end;">
+                <div class="form-group">
+                    <label class="form-label">{{ 'Username' if lang=='en' else 'Identifiant' }}</label>
+                    <input type="text" name="username" class="form-input mono" style="font-size:11px;" placeholder="agent_name" required>
+                </div>
+                <div class="form-group">
+                    <label class="form-label">{{ 'Temp password' if lang=='en' else 'Mot de passe temporaire' }}</label>
+                    <input type="text" name="password" class="form-input mono" style="font-size:11px;" placeholder="Titan_Temp_123!" required>
+                </div>
+                <div class="form-group">
+                    <label class="form-label">{{ 'Role' if lang=='en' else 'Accréditation' }}</label>
+                    <select name="role" class="form-input">
+                        <option value="analyst">ANALYST (N1)</option>
+                        <option value="admin">ADMIN (N3)</option>
+                    </select>
+                </div>
+                <button type="submit" class="btn btn-primary" style="white-space:nowrap;">
+                    <i class="fa-solid fa-check"></i> {{ 'Create' if lang=='en' else 'Créer' }}
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- User list -->
+<div class="card" style="overflow:hidden;">
+    <table class="data-table">
+        <thead>
+            <tr>
+                <th>{{ 'Agent' }}</th>
+                <th>{{ 'Role' if lang=='en' else 'Accréditation' }}</th>
+                <th>MFA</th>
+                <th>Tenant</th>
+                <th style="text-align:right;">{{ 'Actions' }}</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for u in users %}
+            <tr>
+                <td>
+                    <div style="display:flex;align-items:center;gap:9px;">
+                        <div class="user-avatar">{{ u.username[0] }}</div>
+                        <span class="mono" style="font-size:12px;font-weight:700;color:var(--text-1);">{{ u.username }}</span>
+                    </div>
+                </td>
+                <td>
+                    <span class="badge {{ 'badge-info' if u.role == 'admin' else '' }}" style="{{ '' if u.role == 'admin' else 'background:var(--surface-3);color:var(--text-2);border-color:var(--border);' }}">{{ u.role|upper }}</span>
+                </td>
+                <td>
+                    {% if u.is_2fa_enabled %}
+                    <span style="display:flex;align-items:center;gap:6px;color:var(--success);font-family:'Helvetica',monospace;font-size:10px;font-weight:600;"><span class="status-dot online"></span>ON</span>
+                    {% else %}
+                    <span class="mono" style="color:var(--text-3);font-size:10px;">-</span>
+                    {% endif %}
+                </td>
+                <td><span class="mono" style="font-size:11px;color:var(--text-2);">{{ u.active_tenant or '-' }}</span></td>
+                <td style="text-align:right;">
+                    {% if u.id != current_user.id %}
+                    <div style="display:flex;align-items:center;gap:6px;justify-content:flex-end;">
+                        <form method="POST" action="{{ url_for('admin_action', user_id=u.id, action='demote' if u.role == 'admin' else 'promote') }}" style="display:inline;">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                            <button type="submit" class="btn btn-ghost btn-sm">
+                                <i class="fa-solid {{ 'fa-arrow-down' if u.role == 'admin' else 'fa-arrow-up' }}"></i>
+                            </button>
+                        </form>
+                        <form method="POST" action="{{ url_for('admin_action', user_id=u.id, action='reset_pass') }}" style="display:inline;">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                            <button type="submit" class="btn btn-ghost btn-sm" title="{{ 'Reset password' if lang=='en' else 'Réinitialiser' }}"><i class="fa-solid fa-rotate-left"></i></button>
+                        </form>
+                        <form method="POST" action="{{ url_for('admin_action', user_id=u.id, action='delete') }}" style="display:inline;" onsubmit="return confirm('{{ 'Delete ' + u.username + '?' if lang=='en' else 'Supprimer ' + u.username + ' ?' }}')">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                            <button type="submit" class="btn btn-danger btn-sm"><i class="fa-solid fa-trash"></i></button>
+                        </form>
+                    </div>
+                    {% else %}
+                    <span style="font-size:11px;color:var(--text-3);">({{ 'you' if lang=='en' else 'vous' }})</span>
+                    {% endif %}
+                </td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+{% endblock %}

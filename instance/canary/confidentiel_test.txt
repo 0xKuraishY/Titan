@@ -1,0 +1,3 @@
+[CANARY DOCUMENT]
+Token: 084e7dd0-f130-417f-91b6-f8fc1ae27446
+Fichier: test.docx

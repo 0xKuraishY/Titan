@@ -1,0 +1,1295 @@
+{% extends "base.html" %}
+{% block title %}TITAN - {{ machine.hostname }}{% endblock %}
+
+{% block content %}
+<!-- ═══════════════════════════════════════════════════════════════════════════
+     TITAN VIEWER V2 - SOC/DFIR Analysis Platform
+     Requires: PapaParse, Chart.js, Font Awesome (injected by base.html)
+     Machine UUID: {{ machine.uuid }}
+═══════════════════════════════════════════════════════════════════════════ -->
+
+<style>
+  :root {
+    --bg-0: #020617; --bg-1: #050a18; --bg-2: #0f172a; --bg-3: #1e293b;
+    --border: #1e293b; --text: #cbd5e1; --muted: #64748b; --dim: #334155;
+    --blue: #3b82f6; --blue-d: #1d4ed8; --green: #22c55e; --yellow: #facc15;
+    --red: #f43f5e; --purple: #a855f7; --orange: #fb923c; --cyan: #22d3ee;
+    --teal: #14b8a6; --indigo: #6366f1;
+  }
+  body { background: var(--bg-0); }
+  .cs { transition: all .15s; }
+  .fade-in { animation: fadeIn .2s ease; }
+  @keyframes fadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+  .scrollbar::-webkit-scrollbar { width: 5px; height: 5px; }
+  .scrollbar::-webkit-scrollbar-track { background: transparent; }
+  .scrollbar::-webkit-scrollbar-thumb { background: var(--dim); border-radius: 3px; }
+  .ioc-critical { background: rgba(244,63,94,.08) !important; border-left: 2px solid var(--red) !important; }
+  .ioc-high     { background: rgba(251,146,60,.08) !important; border-left: 2px solid var(--orange) !important; }
+  .ioc-medium   { background: rgba(250,204,21,.06) !important; border-left: 2px solid var(--yellow) !important; }
+  .ioc-low      { background: rgba(59,130,246,.06) !important; border-left: 2px solid var(--blue) !important; }
+  .tag { display: inline-block; font-size: 9px; font-weight: 700; padding: 1px 5px; border-radius: 3px; text-transform: none; letter-spacing: .5px; }
+  .tag-red    { background: rgba(244,63,94,.2); color: var(--red); }
+  .tag-orange { background: rgba(251,146,60,.2); color: var(--orange); }
+  .tag-yellow { background: rgba(250,204,21,.2); color: var(--yellow); }
+  .tag-blue   { background: rgba(59,130,246,.2); color: var(--blue); }
+  .tag-green  { background: rgba(34,197,94,.2); color: var(--green); }
+  .tag-purple { background: rgba(168,85,247,.2); color: var(--purple); }
+  .tag-cyan   { background: rgba(34,211,238,.2); color: var(--cyan); }
+  .tag-gray   { background: rgba(100,116,139,.2); color: var(--muted); }
+  .tree-node { cursor: pointer; user-select: none; }
+  .tree-node:hover > .tree-label { color: var(--blue); }
+  .tree-children { padding-left: 20px; border-left: 1px solid var(--border); margin-left: 8px; }
+  .tree-label { display: flex; align-items: center; gap: 6px; padding: 2px 6px; border-radius: 4px; font-size: 11px; font-family: monospace; }
+  .tree-label:hover { background: var(--bg-2); }
+  .tree-collapsed > .tree-children { display: none; }
+  .note-card { background: var(--bg-2); border: 1px solid var(--border); border-radius: 6px; padding: 10px 12px; }
+  .timeline-event { display: flex; gap: 12px; align-items: flex-start; padding: 6px 0; border-bottom: 1px solid var(--border); }
+  .timeline-dot { width: 8px; height: 8px; border-radius: 50%; margin-top: 4px; flex-shrink: 0; }
+  .vt-link { display: inline-block; font-size: 9px; color: var(--muted); hover:color: var(--blue); text-decoration: none; margin-left: 4px; }
+  .vt-link:hover { color: var(--blue); }
+  .kpi-card { background: var(--bg-2); border-radius: 8px; padding: 16px; border: 1px solid var(--border); transition: border-color .2s; }
+  .kpi-card:hover { border-color: var(--blue); }
+  .threat-ring { position: relative; display: inline-flex; align-items: center; justify-content: center; }
+  .nav-section { font-size: 10px; font-weight: 700; color: var(--muted); text-transform: none; letter-spacing: .1em; padding: 12px 16px 4px; }
+  .nav-btn { width: 100%; text-align: left; padding: 8px 16px; display: flex; align-items: center; gap: 10px; font-size: 11px; font-weight: 600; color: var(--muted); border-left: 2px solid transparent; transition: all .15s; }
+  .nav-btn:hover { color: white; background: var(--bg-2); }
+  .nav-btn.active { color: var(--blue); background: rgba(59,130,246,.1); border-left-color: var(--blue); }
+  .nav-btn .badge { margin-left: auto; font-size: 9px; background: var(--bg-3); padding: 1px 5px; border-radius: 10px; color: var(--muted); }
+  .nav-btn.active .badge { background: rgba(59,130,246,.2); color: var(--blue); }
+  .search-global { background: var(--bg-0); border: 1px solid var(--border); color: white; padding: 4px 10px; font-size: 11px; border-radius: 6px; outline: none; font-family: monospace; transition: border-color .15s; }
+  .search-global:focus { border-color: var(--blue); }
+  .th { padding: 8px 12px; background: var(--bg-2); color: var(--muted); font-size: 10px; font-weight: 700; text-transform: none; letter-spacing: .05em; border-bottom: 1px solid var(--border); cursor: pointer; white-space: nowrap; user-select: none; }
+  .th:hover { color: white; }
+  .td { padding: 6px 12px; font-size: 11px; font-family: monospace; color: var(--text); border-bottom: 1px solid rgba(30,41,59,.5); white-space: nowrap; max-width: 300px; overflow: hidden; text-overflow: ellipsis; }
+  tr:hover td { background: rgba(30,41,59,.4); }
+  .mitre-badge { font-size: 9px; font-weight: 700; padding: 1px 4px; border-radius: 3px; background: rgba(99,102,241,.2); color: var(--indigo); letter-spacing: .5px; cursor: help; }
+</style>
+
+<!-- ════════════════ LAYOUT ════════════════ -->
+<div class="flex h-full overflow-hidden" style="height: calc(100vh - 56px);">
+
+  <!-- ── SIDEBAR ── -->
+  <aside class="w-56 flex flex-col shrink-0 border-r" style="background:var(--bg-0);border-color:var(--border);">
+
+    <!-- Machine Info -->
+    <div class="p-4 border-b" style="border-color:var(--border);background:var(--bg-1);">
+      <div class="text-[9px] font-bold text-blue-400 uppercase tracking-widest mb-1">{{ machine.tenant.name if machine.tenant else 'TITAN' }}</div>
+      <div class="text-base font-black text-white truncate" title="{{ machine.hostname }}">{{ machine.hostname }}</div>
+      <div class="text-[10px] font-mono mt-1" style="color:var(--muted);">
+        <span id="side-platform" class="tag tag-gray">?</span>
+        <span class="ml-1">{{ machine.ticket_id or 'NO-TICKET' }}</span>
+      </div>
+      <!-- Threat Score -->
+      <div class="mt-3 flex items-center gap-2">
+        <div class="flex-1 h-1.5 rounded-full overflow-hidden" style="background:var(--border);">
+          <div id="threat-bar" class="h-full rounded-full transition-all duration-700" style="width:0%;background:var(--green);"></div>
+        </div>
+        <span id="threat-score-mini" class="text-xs font-black font-mono" style="color:var(--green);">0</span>
+      </div>
+      <div class="text-[9px] mt-0.5" style="color:var(--muted);">THREAT SCORE / 100</div>
+    </div>
+
+    <!-- Navigation -->
+    <nav id="viewer-nav" class="flex-1 overflow-y-auto scrollbar py-1">
+      <div class="text-center mt-6" style="color:var(--muted);font-size:11px;" id="nav-loading">
+        <i class="fa-solid fa-circle-notch fa-spin mr-1"></i> Chargement...
+      </div>
+    </nav>
+
+    <div class="p-3 border-t text-center" style="border-color:var(--border);">
+      <a href="{{ url_for('forensic_hub') }}" class="text-xs cs" style="color:var(--muted);">
+        <i class="fa-solid fa-arrow-left mr-1"></i>Forensic Hub
+      </a>
+    </div>
+  </aside>
+
+  <!-- ── MAIN CONTENT ── -->
+  <main class="flex-1 flex flex-col overflow-hidden" style="background:var(--bg-1);">
+
+    <!-- Topbar -->
+    <header class="h-12 border-b shrink-0 flex items-center justify-between px-5" style="border-color:var(--border);background:rgba(5,10,24,.9);backdrop-filter:blur(8px);">
+      <div class="flex items-center gap-3">
+        <div class="h-1.5 w-1.5 rounded-full bg-blue-500 animate-pulse"></div>
+        <h3 id="view-title" class="text-xs font-bold text-white uppercase tracking-widest">VUE D'ENSEMBLE</h3>
+      </div>
+      <div class="flex items-center gap-3">
+        <input type="text" id="global-search" class="search-global w-48" placeholder="Recherche globale..." disabled>
+        <button onclick="exportReport()" class="text-xs px-3 py-1 rounded cs font-bold" style="background:var(--bg-2);color:var(--muted);border:1px solid var(--border);" title="Exporter rapport HTML">
+          <i class="fa-solid fa-download mr-1"></i>Export
+        </button>
+      </div>
+    </header>
+
+    <!-- View Container -->
+    <div id="content-area" class="flex-1 relative overflow-hidden">
+
+      <!-- ═══════ DASHBOARD ═══════ -->
+      <div id="view-dashboard" class="absolute inset-0 overflow-y-auto scrollbar p-6 fade-in" style="display:block;">
+
+        <!-- KPI Row -->
+        <div class="grid grid-cols-6 gap-3 mb-6">
+          <div class="kpi-card col-span-2">
+            <div class="text-[9px] font-bold uppercase mb-1" style="color:var(--muted);">Système</div>
+            <div class="text-sm font-mono text-white font-bold truncate" id="kpi-os">-</div>
+            <div class="text-[10px] font-mono mt-1" id="kpi-kernel" style="color:var(--muted);">-</div>
+          </div>
+          <div class="kpi-card">
+            <div class="text-[9px] font-bold uppercase mb-1" style="color:var(--muted);">Processus</div>
+            <div class="text-2xl font-black font-mono text-white" id="kpi-procs">0</div>
+          </div>
+          <div class="kpi-card">
+            <div class="text-[9px] font-bold uppercase mb-1" style="color:var(--muted);">Connexions</div>
+            <div class="text-2xl font-black font-mono text-white" id="kpi-conns">0</div>
+          </div>
+          <div class="kpi-card" style="border-color:rgba(244,63,94,.3);">
+            <div class="text-[9px] font-bold uppercase mb-1" style="color:var(--muted);">IOC Détectés</div>
+            <div class="text-2xl font-black font-mono" id="kpi-iocs" style="color:var(--red);">0</div>
+          </div>
+          <div class="kpi-card" style="border-color:rgba(250,204,21,.3);">
+            <div class="text-[9px] font-bold uppercase mb-1" style="color:var(--muted);">Artefacts</div>
+            <div class="text-2xl font-black font-mono" id="kpi-files" style="color:var(--yellow);">0</div>
+          </div>
+        </div>
+
+        <!-- Charts Row -->
+        <div class="grid grid-cols-3 gap-4 mb-6">
+          <div class="rounded-lg p-4" style="background:var(--bg-2);border:1px solid var(--border);overflow:hidden;">
+            <div class="text-[10px] font-bold uppercase mb-2" style="color:var(--muted);">Top Processus</div>
+            <div style="position:relative;height:185px;"><canvas id="chartProcs"></canvas></div>
+          </div>
+          <div class="rounded-lg p-4" style="background:var(--bg-2);border:1px solid var(--border);overflow:hidden;">
+            <div class="text-[10px] font-bold uppercase mb-2" style="color:var(--muted);">Connexions / Port</div>
+            <div style="position:relative;height:185px;"><canvas id="chartPorts"></canvas></div>
+          </div>
+          <div class="rounded-lg p-4" style="background:var(--bg-2);border:1px solid var(--border);overflow:hidden;">
+            <div class="text-[10px] font-bold uppercase mb-2" style="color:var(--muted);">IOC par Sévérité</div>
+            <div style="position:relative;height:185px;"><canvas id="chartSev"></canvas></div>
+          </div>
+        </div>
+
+        <!-- Critical IOCs -->
+        <div class="rounded-lg overflow-hidden mb-4" style="border:1px solid var(--border);border-top:2px solid var(--red);">
+          <div class="p-3 border-b flex items-center justify-between" style="border-color:var(--border);background:rgba(244,63,94,.05);">
+            <span class="text-xs font-bold uppercase" style="color:var(--red);"><i class="fa-solid fa-triangle-exclamation mr-2"></i>IOC Critiques & Hauts</span>
+            <span class="text-[10px]" style="color:var(--muted);" id="ioc-count-dash">0 détections</span>
+          </div>
+          <div class="overflow-x-auto scrollbar">
+            <table class="w-full">
+              <tbody id="ioc-dash-body"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Collection Info -->
+        <div class="rounded-lg p-4 grid grid-cols-4 gap-4 text-xs font-mono" style="background:var(--bg-2);border:1px solid var(--border);">
+          <div><span style="color:var(--muted);">Collecté le</span><br><span class="text-white font-bold" id="meta-date">-</span></div>
+          <div><span style="color:var(--muted);">Analysé par</span><br><span class="text-white font-bold">{{ current_user.username }}</span></div>
+          <div><span style="color:var(--muted);">Version collecteur</span><br><span class="text-white font-bold" id="meta-version">-</span></div>
+          <div><span style="color:var(--muted);">Ticket</span><br><span class="text-white font-bold">{{ machine.ticket_id or 'N/A' }}</span></div>
+        </div>
+      </div>
+
+      <!-- ═══════ TIMELINE ═══════ -->
+      <div id="view-timeline" class="absolute inset-0 overflow-y-auto scrollbar p-6 fade-in" style="display:none;">
+        <div class="flex items-center gap-3 mb-4">
+          <span class="text-xs font-bold uppercase" style="color:var(--muted);">Filtrer :</span>
+          <button onclick="filterTimeline('all')"      class="tl-filter tag tag-gray active-filter" data-f="all">Tout</button>
+          <button onclick="filterTimeline('login')"    class="tl-filter tag tag-blue" data-f="login">Auth</button>
+          <button onclick="filterTimeline('process')"  class="tl-filter tag tag-green" data-f="process">Proc</button>
+          <button onclick="filterTimeline('network')"  class="tl-filter tag tag-cyan" data-f="network">Réseau</button>
+          <button onclick="filterTimeline('security')" class="tl-filter tag tag-red" data-f="security">Sécu</button>
+          <button onclick="filterTimeline('software')" class="tl-filter tag tag-purple" data-f="software">Soft</button>
+        </div>
+        <div id="timeline-list" class="space-y-0.5 font-mono text-xs"></div>
+        <div id="tl-empty" class="text-center py-12" style="color:var(--muted);">Aucun événement horodaté trouvé</div>
+      </div>
+
+      <!-- ═══════ PROCESS TREE ═══════ -->
+      <div id="view-proctree" class="absolute inset-0 overflow-y-auto scrollbar p-6 fade-in" style="display:none;">
+        <div class="flex items-center gap-3 mb-4">
+          <button onclick="expandAllTree()" class="text-[10px] px-2 py-1 rounded" style="background:var(--bg-2);color:var(--muted);border:1px solid var(--border);">Tout développer</button>
+          <button onclick="collapseAllTree()" class="text-[10px] px-2 py-1 rounded" style="background:var(--bg-2);color:var(--muted);border:1px solid var(--border);">Tout réduire</button>
+          <span class="text-[10px]" style="color:var(--muted);" id="tree-count">- processus</span>
+        </div>
+        <div id="proc-tree-root" class="font-mono"></div>
+      </div>
+
+      <!-- ═══════ IOC CENTER ═══════ -->
+      <div id="view-ioccenter" class="absolute inset-0 overflow-y-auto scrollbar p-6 fade-in" style="display:none;">
+        <div class="grid grid-cols-4 gap-3 mb-6">
+          <div class="kpi-card" style="border-color:rgba(244,63,94,.4);"><div class="text-[9px] uppercase mb-1" style="color:var(--muted);">Critical</div><div class="text-3xl font-black font-mono" id="ioc-cnt-c" style="color:var(--red);">0</div></div>
+          <div class="kpi-card" style="border-color:rgba(251,146,60,.4);"><div class="text-[9px] uppercase mb-1" style="color:var(--muted);">High</div><div class="text-3xl font-black font-mono" id="ioc-cnt-h" style="color:var(--orange);">0</div></div>
+          <div class="kpi-card" style="border-color:rgba(250,204,21,.4);"><div class="text-[9px] uppercase mb-1" style="color:var(--muted);">Medium</div><div class="text-3xl font-black font-mono" id="ioc-cnt-m" style="color:var(--yellow);">0</div></div>
+          <div class="kpi-card"><div class="text-[9px] uppercase mb-1" style="color:var(--muted);">Low</div><div class="text-3xl font-black font-mono" id="ioc-cnt-l" style="color:var(--blue);">0</div></div>
+        </div>
+        <div id="ioc-list" class="space-y-2"></div>
+      </div>
+
+      <!-- ═══════ NOTES ANALYSTE ═══════ -->
+      <div id="view-notes" class="absolute inset-0 overflow-y-auto scrollbar p-6 fade-in" style="display:none;">
+        <div class="rounded-lg p-4 mb-5" style="background:var(--bg-2);border:1px solid var(--border);">
+          <div class="text-xs font-bold uppercase mb-3" style="color:var(--muted);">Ajouter une note</div>
+          <textarea id="note-content" rows="3" class="w-full rounded p-2 text-xs font-mono text-white outline-none resize-none" style="background:var(--bg-0);border:1px solid var(--border);" placeholder="Observation, IOC manuel, hypothèse..."></textarea>
+          <div class="flex items-center gap-3 mt-2">
+            <select id="note-tag" class="text-xs rounded px-2 py-1 text-white outline-none font-mono" style="background:var(--bg-0);border:1px solid var(--border);">
+              <option value="observation">Observation</option>
+              <option value="ioc">IOC</option>
+              <option value="hypothesis">Hypothèse</option>
+              <option value="action">Action</option>
+              <option value="timeline">Timeline</option>
+            </select>
+            <button onclick="addNote()" class="text-xs px-4 py-1 rounded font-bold cs" style="background:var(--blue);color:white;">Ajouter</button>
+          </div>
+        </div>
+        <div id="notes-list" class="space-y-3"></div>
+      </div>
+
+      <!-- ═══════ TABLE VIEW (données CSV) ═══════ -->
+      <div id="view-table" class="absolute inset-0 flex flex-col" style="display:none;">
+        <!-- Source file tabs -->
+        <div id="tbl-tabs" class="flex flex-wrap gap-1 px-3 py-2 border-b shrink-0 overflow-x-auto scrollbar" style="border-color:var(--border);background:var(--bg-0);min-height:40px;align-items:center;"></div>
+        <div class="flex-1 overflow-auto scrollbar">
+          <table class="w-full border-collapse">
+            <thead id="dyn-thead" class="sticky top-0 z-10"></thead>
+            <tbody id="dyn-tbody"></tbody>
+          </table>
+        </div>
+        <div class="h-8 border-t flex items-center justify-between px-4" style="border-color:var(--border);background:var(--bg-0);">
+          <span id="tbl-status" class="text-[10px] font-mono" style="color:var(--muted);">READY</span>
+          <span id="tbl-ioc-count" class="text-[10px] font-mono" style="color:var(--red);"></span>
+        </div>
+      </div>
+
+      <!-- ═══════ RAW FILE VIEW ═══════ -->
+      <div id="view-file" class="absolute inset-0 flex flex-col" style="display:none;background:#0d1117;">
+        <div class="h-8 border-b flex items-center px-4 gap-3 shrink-0" style="border-color:var(--border);">
+          <span id="file-path-label" class="text-[10px] font-mono" style="color:var(--muted);"></span>
+          <button onclick="copyRawFile()" class="text-[9px] px-2 py-0.5 rounded ml-auto" style="background:var(--bg-3);color:var(--muted);">
+            <i class="fa-regular fa-copy mr-1"></i>Copier
+          </button>
+        </div>
+        <textarea id="file-content" class="flex-1 p-4 text-xs outline-none resize-none font-mono" style="background:transparent;color:#4ade80;" readonly></textarea>
+      </div>
+
+    </div><!-- /content-area -->
+  </main>
+</div>
+
+<!-- ═══════════════════════════════════════════════════════════════════════════
+     JAVASCRIPT ENGINE
+═══════════════════════════════════════════════════════════════════════════ -->
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+<script>
+'use strict';
+// ─────────────────────────────────────────────────────────────────────────────
+// CONSTANTS
+// ─────────────────────────────────────────────────────────────────────────────
+const MACHINE_UUID = "{{ machine.uuid }}";
+const API_NOTES = `/api/note/${MACHINE_UUID}`;
+const API_IOCS  = `/api/iocs`;
+
+// ── FILE MAP ─────────────────────────────────────────────────────────────────
+// cat: sys|net|proc|sec|users|web|hash|soft|logs|fs
+// type: csv|txt|json|reg
+// platform: win|nix|both
+const FILE_MAP = {
+  // ── SYSTEM
+  'os_full.csv':            {cat:'sys', lbl:'Infos OS', icon:'fa-desktop', p:'win'},
+  'os_info.csv':            {cat:'sys', lbl:'Infos OS', icon:'fa-desktop', p:'nix'},
+  'cpu.csv':                {cat:'sys', lbl:'CPU', icon:'fa-microchip', p:'win'},
+  'cpu_info.csv':           {cat:'sys', lbl:'CPU', icon:'fa-microchip', p:'nix'},
+  'ram.csv':                {cat:'sys', lbl:'RAM', icon:'fa-memory', p:'win'},
+  'memory_info.csv':        {cat:'sys', lbl:'Mémoire', icon:'fa-memory', p:'nix'},
+  'disks.csv':              {cat:'sys', lbl:'Disques', icon:'fa-hard-drive', p:'win'},
+  'disk_usage.csv':         {cat:'sys', lbl:'Disques', icon:'fa-hard-drive', p:'nix'},
+  'hotfixes.csv':           {cat:'sys', lbl:'Hotfixes', icon:'fa-puzzle-piece', p:'win'},
+  'kernel_modules.csv':     {cat:'sys', lbl:'Modules Kernel', icon:'fa-cube', p:'nix'},
+  'sysctl_security.csv':    {cat:'sys', lbl:'Sysctl Sécu', icon:'fa-shield', p:'nix'},
+  'env_system.txt':         {cat:'sys', lbl:'Variables Env', icon:'fa-code', p:'both', type:'txt'},
+  'bitlocker.csv':          {cat:'sys', lbl:'BitLocker', icon:'fa-lock', p:'win'},
+  'shadow_copies.csv':      {cat:'sys', lbl:'Shadow Copies', icon:'fa-clone', p:'win'},
+  'audit_policy.csv':       {cat:'sys', lbl:'Audit Policy', icon:'fa-clipboard-check', p:'win'},
+  // ── NETWORK
+  'tcp_connections.csv':    {cat:'net', lbl:'TCP Actifs', icon:'fa-network-wired', p:'both'},
+  'udp_listeners.csv':      {cat:'net', lbl:'UDP Listeners', icon:'fa-satellite-dish', p:'both'},
+  'listening_services.csv': {cat:'net', lbl:'Services écoute', icon:'fa-ethernet', p:'nix'},
+  'dns_cache.csv':          {cat:'net', lbl:'DNS Cache', icon:'fa-globe', p:'win'},
+  'arp_cache.csv':          {cat:'net', lbl:'ARP Cache', icon:'fa-sitemap', p:'both'},
+  'routes.csv':             {cat:'net', lbl:'Routes', icon:'fa-route', p:'both'},
+  'interfaces.csv':         {cat:'net', lbl:'Interfaces', icon:'fa-plug', p:'both'},
+  'smb_shares.csv':         {cat:'net', lbl:'SMB Shares', icon:'fa-folder-open', p:'win'},
+  'named_pipes.csv':        {cat:'net', lbl:'Named Pipes', icon:'fa-pipe', p:'win'},
+  'wifi_profiles.csv':      {cat:'net', lbl:'WiFi Profiles', icon:'fa-wifi', p:'win'},
+  'hosts_file.txt':         {cat:'net', lbl:'Fichier HOSTS', icon:'fa-file-code', p:'both', type:'txt'},
+  // ── PROCESSES
+  'processes.csv':          {cat:'proc', lbl:'Processus', icon:'fa-gears', p:'both'},
+  'services.csv':           {cat:'proc', lbl:'Services', icon:'fa-server', p:'win'},
+  'scheduled_tasks.csv':    {cat:'proc', lbl:'Tâches planifiées', icon:'fa-clock', p:'win'},
+  'crontabs.csv':           {cat:'proc', lbl:'Crontabs', icon:'fa-clock', p:'nix'},
+  'systemd_services.csv':   {cat:'proc', lbl:'Services systemd', icon:'fa-cog', p:'nix'},
+  'systemd_timers.csv':     {cat:'proc', lbl:'Timers systemd', icon:'fa-hourglass', p:'nix'},
+  'suspicious_process_locations.csv': {cat:'proc', lbl:'Proc. suspects', icon:'fa-skull', p:'nix'},
+  'deleted_exe_processes.csv':{cat:'proc', lbl:'Exe supprimés', icon:'fa-ghost', p:'nix'},
+  // ── SECURITY
+  'autoruns_hklm.csv':      {cat:'sec', lbl:'Autoruns HKLM', icon:'fa-terminal', p:'win'},
+  'autoruns_hkcu.csv':      {cat:'sec', lbl:'Autoruns HKCU', icon:'fa-terminal', p:'win'},
+  'wmi_consumers.csv':      {cat:'sec', lbl:'WMI Consumers', icon:'fa-spider', p:'win'},
+  'wmi_filters.csv':        {cat:'sec', lbl:'WMI Filters', icon:'fa-filter', p:'win'},
+  'wmi_bindings.csv':       {cat:'sec', lbl:'WMI Bindings', icon:'fa-link', p:'win'},
+  'bits_transfers.csv':     {cat:'sec', lbl:'BITS Transfers', icon:'fa-cloud-arrow-down', p:'win'},
+  'startup_folders.csv':    {cat:'sec', lbl:'Dossiers Startup', icon:'fa-folder', p:'win'},
+  'startup_scripts.csv':    {cat:'sec', lbl:'Scripts Startup', icon:'fa-scroll', p:'nix'},
+  'firewall_rules.csv':     {cat:'sec', lbl:'Règles Firewall', icon:'fa-shield-halved', p:'win'},
+  'suid_sgid_binaries.csv': {cat:'sec', lbl:'SUID/SGID', icon:'fa-key', p:'nix'},
+  'capabilities.csv':       {cat:'sec', lbl:'Capabilities', icon:'fa-bolt', p:'nix'},
+  'sudoers':                {cat:'sec', lbl:'Sudoers', icon:'fa-user-shield', p:'nix', type:'txt'},
+  'all_authorized_keys.csv':{cat:'sec', lbl:'SSH Authorized Keys', icon:'fa-key', p:'nix'},
+  'ld_preload_config.csv':  {cat:'sec', lbl:'LD_PRELOAD', icon:'fa-exclamation-triangle', p:'nix'},
+  'com_hijacking.csv':      {cat:'sec', lbl:'COM Hijacking', icon:'fa-bug', p:'win'},
+  // ── USERS
+  'local_users.csv':        {cat:'users', lbl:'Utilisateurs', icon:'fa-users', p:'win'},
+  'users_with_shell.csv':   {cat:'users', lbl:'Utilisateurs', icon:'fa-users', p:'nix'},
+  'local_groups.csv':       {cat:'users', lbl:'Groupes locaux', icon:'fa-user-group', p:'win'},
+  'group_members.csv':      {cat:'users', lbl:'Membres groupes', icon:'fa-user-group', p:'win'},
+  'active_sessions.csv':    {cat:'users', lbl:'Sessions actives', icon:'fa-right-to-bracket', p:'both'},
+  'rdp_history.csv':        {cat:'users', lbl:'Historique RDP', icon:'fa-desktop', p:'win'},
+  'userassist.csv':         {cat:'users', lbl:'UserAssist', icon:'fa-hand-pointer', p:'win'},
+  'lnk_recent.csv':         {cat:'users', lbl:'LNK Recent', icon:'fa-file-arrow-right', p:'win'},
+  'usb_history.csv':        {cat:'users', lbl:'USB History', icon:'fa-usb', p:'win'},
+  'credential_manager.csv': {cat:'users', lbl:'Credential Manager', icon:'fa-passport', p:'win'},
+  'login_history_success.txt':{cat:'users', lbl:'Logins réussis', icon:'fa-sign-in', p:'nix', type:'txt'},
+  'login_history_failed.txt': {cat:'users', lbl:'Logins échoués', icon:'fa-ban', p:'nix', type:'txt'},
+  // ── WEB BROWSERS
+  'Chrome_Urls.csv':        {cat:'web', lbl:'Chrome', icon:'fa-chrome', p:'win'},
+  'Edge_Urls.csv':          {cat:'web', lbl:'Edge', icon:'fa-edge', p:'win'},
+  'Firefox_Urls.csv':       {cat:'web', lbl:'Firefox', icon:'fa-firefox', p:'win'},
+  'Brave_Urls.csv':         {cat:'web', lbl:'Brave', icon:'fa-shield', p:'win'},
+  // ── HASHES
+  'user_binaries_hashes.csv': {cat:'hash', lbl:'Hashes User', icon:'fa-fingerprint', p:'win'},
+  'temp_executables_hashes.csv':{cat:'hash', lbl:'Hashes /tmp', icon:'fa-fingerprint', p:'win'},
+  'system_binaries.csv':    {cat:'hash', lbl:'Binaires système', icon:'fa-fingerprint', p:'both'},
+  'temp_executables.csv':   {cat:'hash', lbl:'Exec. temp', icon:'fa-fingerprint', p:'nix'},
+  'recent_user_executables.csv':{cat:'hash', lbl:'Exec. user récents', icon:'fa-fingerprint', p:'nix'},
+  // ── SOFTWARE
+  'apps_x64.csv':           {cat:'soft', lbl:'Apps 64-bit', icon:'fa-box-open', p:'win'},
+  'apps_x86.csv':           {cat:'soft', lbl:'Apps 32-bit', icon:'fa-box', p:'win'},
+  'installed_packages.csv': {cat:'soft', lbl:'Paquets', icon:'fa-box-open', p:'nix'},
+  'python_packages.csv':    {cat:'soft', lbl:'Python pip', icon:'fa-python', p:'nix'},
+  // ── LOGS
+  'security_critical_events.csv':{cat:'logs', lbl:'Événements Sécu', icon:'fa-shield-halved', p:'win'},
+  'brute_force_ips.csv':    {cat:'logs', lbl:'IPs Bruteforce', icon:'fa-hammer', p:'nix'},
+  // ── FILESYSTEM
+  'ads_detected.csv':       {cat:'fs', lbl:'ADS Détectées', icon:'fa-stream', p:'win'},
+  'recyclebin.csv':         {cat:'fs', lbl:'Corbeille', icon:'fa-trash', p:'win'},
+  'recently_modified_system_files.csv':{cat:'fs', lbl:'Modifiés récents', icon:'fa-file-pen', p:'nix'},
+  'tmp_contents.csv':       {cat:'fs', lbl:'Contenu /tmp', icon:'fa-trash-can', p:'nix'},
+  'world_writable.csv':     {cat:'fs', lbl:'World-writable', icon:'fa-lock-open', p:'nix'},
+  'hidden_home_files.csv':  {cat:'fs', lbl:'Fichiers cachés', icon:'fa-eye-slash', p:'nix'},
+  'git_repositories.csv':   {cat:'fs', lbl:'Git repos', icon:'fa-code-branch', p:'nix'},
+};
+
+const CAT_META = {
+  sys:   {lbl:'Système',    icon:'fa-server',           col:'var(--blue)'},
+  net:   {lbl:'Réseau',     icon:'fa-network-wired',    col:'var(--cyan)'},
+  proc:  {lbl:'Processus',  icon:'fa-gears',            col:'var(--green)'},
+  sec:   {lbl:'Sécurité',   icon:'fa-shield',           col:'var(--red)'},
+  users: {lbl:'Utilisateurs',icon:'fa-users',           col:'var(--purple)'},
+  web:   {lbl:'Navigateurs',icon:'fa-globe',            col:'var(--orange)'},
+  hash:  {lbl:'Hashes',     icon:'fa-fingerprint',      col:'var(--teal)'},
+  soft:  {lbl:'Logiciels',  icon:'fa-box-open',         col:'var(--indigo)'},
+  logs:  {lbl:'Logs',       icon:'fa-scroll',           col:'var(--yellow)'},
+  fs:    {lbl:'Filesystem', icon:'fa-folder-tree',      col:'var(--muted)'},
+};
+
+// ── MITRE ATT&CK IOC RULES ───────────────────────────────────────────────────
+const IOC_RULES = [
+  // === CRITICAL ===
+  {id:'T1003.001', name:'Credential Dumping (LSASS)',  sev:'critical', tags:['tag-red'],   mitre:'T1003.001',
+   match: r => chk(r, ['mimikatz','sekurlsa','procdump.*lsass','lsass.*minidump','comsvcs.*minidump','nanodump'])},
+  {id:'T1059.001', name:'PowerShell EncodedCommand',   sev:'critical', tags:['tag-red'],   mitre:'T1059.001',
+   match: r => chk(r, ['-enc ','-encodedcommand','iex(','invoke-expression','downloadstring','frombase64string'])},
+  {id:'T1071.001', name:'Cobalt Strike Beacon',         sev:'critical', tags:['tag-red'],   mitre:'T1071.001',
+   match: r => chk(r, ['cobaltstrike','cobalt strike','beacon','cs_beacon','msf_payload','meterpreter'])},
+  {id:'T1490',     name:'VSS / Shadow Copy Deletion',   sev:'critical', tags:['tag-red'],   mitre:'T1490',
+   match: r => chk(r, ['vssadmin delete','wmic shadowcopy delete','bcdedit.*recoveryenabled.*no','wbadmin delete'])},
+  {id:'T1486',     name:'Ransomware Indicator',         sev:'critical', tags:['tag-red'],   mitre:'T1486',
+   match: r => chk(r, ['.encrypted','.locked','.ransom','readme_for_decrypt','how_to_decrypt','your files have'])},
+  {id:'T1548.002', name:'UAC Bypass',                   sev:'critical', tags:['tag-red'],   mitre:'T1548.002',
+   match: r => chk(r, ['fodhelper','computerdefaults','sdclt','compmgmt.msc','eventvwr','cmstp','bypassuac'])},
+  // === HIGH ===
+  {id:'T1055',     name:'Process Injection (suspicious)',sev:'high',     tags:['tag-orange'],mitre:'T1055',
+   match: r => chk(r, ['createremotethread','ntcreatethreadex','queueapcthread','writeprocessmemory.*alloc','shellcode'])},
+  {id:'T1059.003', name:'cmd.exe /c suspicious',        sev:'high',     tags:['tag-orange'],mitre:'T1059.003',
+   match: r => chk(r, ['cmd.exe /c powershell','cmd /c \\w{1} ','cmd.exe.*&&.*del ','cmd.exe.*net user'])},
+  {id:'T1136',     name:'Création de compte',           sev:'high',     tags:['tag-orange'],mitre:'T1136',
+   match: r => chk(r, ['net user .* /add','useradd ','adduser ','New-LocalUser'])},
+  {id:'T1543.003', name:'Service malveillant (Windows)',sev:'high',     tags:['tag-orange'],mitre:'T1543.003',
+   match: r => chk(r, ['sc create','sc config','binpath.*cmd.exe','binpath.*powershell','binpath.*\\\\temp'])},
+  {id:'T1053.005', name:'Tâche planifiée suspecte',     sev:'high',     tags:['tag-orange'],mitre:'T1053.005',
+   match: r => chk(r, ['schtasks.*create','at \\d{1,2}:\\d{2}.*cmd','task.*\\\\temp\\\\','task.*powershell.*enc'])},
+  {id:'T1219',     name:'Remote Admin Tool',            sev:'high',     tags:['tag-orange'],mitre:'T1219',
+   match: r => chk(r, ['teamviewer','anydesk','ngrok','ncat.exe','nc.exe','ncrack','psexec','remcom','winexe'])},
+  {id:'T1046',     name:'Network Scanner',              sev:'high',     tags:['tag-orange'],mitre:'T1046',
+   match: r => chk(r, ['nmap','masscan','zmap','portscan','advanced port scanner','angry ip'])},
+  {id:'T1105',     name:'Ingress Tool Transfer',        sev:'high',     tags:['tag-orange'],mitre:'T1105',
+   match: r => chk(r, ['certutil.*urlcache.*-f','bitsadmin.*transfer','wget.*http','curl.*-o.*\\\\temp'])},
+  {id:'T1021.001', name:'RDP depuis externe',           sev:'high',     tags:['tag-orange'],mitre:'T1021.001',
+   match: r => (r.remote_port === '3389' || r.RemotePort === '3389' || r.DestPort === '3389') && r.state !== 'LISTEN'},
+  {id:'T1133',     name:'VPN / SSH inversé',            sev:'high',     tags:['tag-orange'],mitre:'T1133',
+   match: r => chk(r, ['ssh.*-r ','ssh.*-d ','ssh.*-l ','autossh','chisel','sshuttle'])},
+  // === MEDIUM ===
+  {id:'T1562.001', name:'Désactivation AV/EDR',         sev:'medium',   tags:['tag-yellow'],mitre:'T1562.001',
+   match: r => chk(r, ['set-mppreference.*disable','netsh advfirewall set.*off','sc.*stop.*defender','tamperprotection'])},
+  {id:'T1112',     name:'Modification de registre',     sev:'medium',   tags:['tag-yellow'],mitre:'T1112',
+   match: r => chk(r, ['reg add.*\\\\run','reg delete.*\\\\run','regsvr32.*scrobj','regasm.exe'])},
+  {id:'T1204.002', name:'Exécution depuis /tmp ou Appdata',sev:'medium',tags:['tag-yellow'],mitre:'T1204.002',
+   match: r => chk(r, ['\\\\appdata\\\\local\\\\temp\\\\','\\\\users\\\\public\\\\','/tmp/','\\\\programdata\\\\.*\\.exe'])},
+  {id:'T1070.004', name:'Suppression de fichiers / logs',sev:'medium',  tags:['tag-yellow'],mitre:'T1070.004',
+   match: r => chk(r, ['del /f /q','rm -rf.*log','wevtutil cl','clear-eventlog','wmic.*delete'])},
+  {id:'T1049',     name:'Connexion sortante non standard',sev:'medium',  tags:['tag-yellow'],mitre:'T1049',
+   match: r => {
+     const port = parseInt(r.remote_port || r.RemotePort || r.DestPort || 0);
+     const notstd = port > 0 && port < 65535 && ![80,443,53,22,21,25,110,143,3389,445,139].includes(port);
+     return notstd && (r.state === 'ESTABLISHED' || r.State === 'Established');
+   }},
+  {id:'T1078',     name:'Compte intégré utilisé',       sev:'medium',   tags:['tag-yellow'],mitre:'T1078',
+   match: r => chk(r, ['administrator','guest','defaultaccount','wdagutilityaccount']) && (r.LoggedOn === 'True' || r.is_logged_on === 'true')},
+  {id:'T1027',     name:'Obfuscation (base64/char)',     sev:'medium',   tags:['tag-yellow'],mitre:'T1027',
+   match: r => chk(r, ['[char]','[convert]::frombase64','join-string.*char','0x[0-9a-f]{6,}'])},
+  // === LOW ===
+  {id:'T1087',     name:'Enum. des comptes',            sev:'low',      tags:['tag-blue'],  mitre:'T1087',
+   match: r => chk(r, ['net user','net localgroup','get-localuser','id -a','cat.*passwd','getent passwd'])},
+  {id:'T1016',     name:'Découverte réseau',            sev:'low',      tags:['tag-blue'],  mitre:'T1016',
+   match: r => chk(r, ['ipconfig','ifconfig','ip addr','netstat','arp -a','route print'])},
+  {id:'T1083',     name:'Enum. fichiers/répertoires',   sev:'low',      tags:['tag-blue'],  mitre:'T1083',
+   match: r => chk(r, ['dir /s /b','find / -type f','ls -laR','tree /f'])},
+];
+
+// ── STATE ─────────────────────────────────────────────────────────────────────
+const S = {
+  raw: {},           // filename → raw string
+  csvData: {},       // filename → parsed rows[]
+  cats: {},          // cat → rows[]  (merged)
+  iocs: [],          // detected IOC hits
+  notes: [],         // analyst notes from API
+  meta: {},          // acquisition_summary.json
+  platform: '?',
+  currentView: 'dashboard',
+  charts: {},
+};
+
+// ─────────────────────────────────────────────────────────────────────────────
+// HELPERS
+// ─────────────────────────────────────────────────────────────────────────────
+function chk(row, patterns) {
+  const s = JSON.stringify(row).toLowerCase();
+  return patterns.some(p => s.includes(p.toLowerCase()));
+}
+
+function getFreq(arr, key, n=7) {
+  if (!arr || !arr.length) return {labels:['-'], data:[1]};
+  const c = {};
+  arr.forEach(r => { const v = r[key] || 'N/A'; c[v] = (c[v]||0)+1; });
+  const sorted = Object.entries(c).sort((a,b)=>b[1]-a[1]).slice(0,n);
+  return {labels: sorted.map(x=>x[0]), data: sorted.map(x=>x[1])};
+}
+
+function setView(id) {
+  ['dashboard','timeline','proctree','ioccenter','notes','table','file'].forEach(v => {
+    const el = document.getElementById('view-'+v);
+    if (el) el.style.display = v===id ? 'block' : 'none';
+  });
+  // dashboard and table have special display
+  if (id==='table') document.getElementById('view-table').style.display = 'flex';
+  if (id==='file')  document.getElementById('view-file').style.display  = 'flex';
+  S.currentView = id;
+}
+
+function activateNav(btn) {
+  document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
+  if (btn) btn.classList.add('active');
+}
+
+function navBtn(id, lbl, icon, badge=null) {
+  const b = document.createElement('button');
+  b.className = 'nav-btn cs';
+  b.dataset.view = id;
+  b.innerHTML = `<i class="fa-solid ${icon} w-4 text-center"></i> ${lbl}` +
+                (badge !== null ? `<span class="badge">${badge}</span>` : '');
+  b.onclick = () => {
+    activateNav(b);
+    document.getElementById('view-title').innerText = lbl.toUpperCase();
+    document.getElementById('global-search').disabled = true;
+    document.getElementById('global-search').value = '';
+    setView(id);
+    if (id==='table') renderCategoryWithTabs(S.cats[b.dataset.cat] || [], b.dataset.cat);
+    if (id==='ioccenter') renderIOCCenter();
+    if (id==='timeline') renderTimeline();
+    if (id==='proctree') renderProcTree();
+    if (id==='notes') renderNotes();
+    if (id==='dashboard') { updateDash(); renderCharts(); }
+  };
+  return b;
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// BOOT - LOAD DATA
+// ─────────────────────────────────────────────────────────────────────────────
+document.addEventListener('DOMContentLoaded', async () => {
+  try {
+    const res = await fetch(`/api/get_machine_data/${MACHINE_UUID}`);
+    const json = await res.json();
+    if (json.error) { showError(json.error); return; }
+
+    // Parse all files
+    for (const [fname, content] of Object.entries(json)) {
+      if (!content) continue;
+      let mapped = null;
+      for (const k in FILE_MAP) {
+        if (fname.includes(k)) { mapped = FILE_MAP[k]; break; }
+      }
+
+      if (fname.includes('acquisition_summary') && fname.endsWith('.json')) {
+        try { S.meta = JSON.parse(content); S.platform = S.meta.platform || '?'; } catch(e) {}
+        continue;
+      }
+
+      if (mapped && mapped.type !== 'txt') {
+        const parsed = Papa.parse(content, {header:true, skipEmptyLines:'greedy'});
+        if (parsed.data.length > 0) {
+          S.csvData[fname] = parsed.data;
+          if (!S.cats[mapped.cat]) S.cats[mapped.cat] = [];
+          parsed.data.forEach(r => S.cats[mapped.cat].push({...r, _source:fname}));
+        }
+      } else {
+        S.raw[fname] = content;
+      }
+    }
+
+    // Run IOC engine
+    runIOCEngine();
+    // Detect platform
+    detectPlatform();
+    // Load notes from server
+    await loadNotes();
+    // Build nav
+    buildNav();
+    // Update dashboard
+    updateDash();
+    renderCharts();
+
+  } catch(e) {
+    console.error(e);
+    showError('Échec du chargement: ' + e.message);
+  }
+});
+
+function showError(msg) {
+  const el = document.getElementById('nav-loading');
+  if (el) {
+    el.innerHTML = `<i class="fa-solid fa-triangle-exclamation text-red-400 mb-2"></i><br>${msg}`;
+  } else {
+    // nav already cleared - append error to nav directly
+    const nav = document.getElementById('viewer-nav');
+    if (nav) nav.innerHTML = `<div class="p-4 text-xs" style="color:var(--red)">${msg}</div>`;
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// IOC ENGINE
+// ─────────────────────────────────────────────────────────────────────────────
+function runIOCEngine() {
+  S.iocs = [];
+  // Scan all CSV data
+  for (const [fname, rows] of Object.entries(S.csvData)) {
+    rows.forEach((row, idx) => {
+      IOC_RULES.forEach(rule => {
+        try {
+          if (rule.match(row)) {
+            // Find best field to show
+            const det = row.CommandLine || row.command || row.Arguments || row.Value ||
+                        row.Name || row.process_name || row.BinaryPathName ||
+                        row.URL || row.remote_address || Object.values(row).slice(0,3).join(' ');
+            S.iocs.push({
+              rule, fname, row, det: String(det).slice(0, 200),
+              severity: rule.sev,
+            });
+          }
+        } catch(e) {}
+      });
+    });
+  }
+  // Also scan raw files for patterns
+  for (const [fname, content] of Object.entries(S.raw)) {
+    const lc = content.toLowerCase();
+    IOC_RULES.forEach(rule => {
+      if (rule.match({CommandLine: content})) {
+        const lines = content.split('\n').filter(l => rule.match({CommandLine: l}));
+        if (lines.length > 0) {
+          S.iocs.push({rule, fname, row:{}, det: lines[0].trim().slice(0,200), severity: rule.sev});
+        }
+      }
+    });
+  }
+  console.log(`[TITAN] IOC engine: ${S.iocs.length} hits`);
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// THREAT SCORE
+// ─────────────────────────────────────────────────────────────────────────────
+function computeThreatScore() {
+  const weights = {critical:25, high:10, medium:4, low:1};
+  let score = 0;
+  S.iocs.forEach(h => score += (weights[h.severity] || 0));
+  return Math.min(100, score);
+}
+
+function updateThreatUI(score) {
+  const bar = document.getElementById('threat-bar');
+  const mini = document.getElementById('threat-score-mini');
+  const col = score>=70 ? '#f43f5e' : score>=40 ? '#fb923c' : score>=20 ? '#facc15' : '#22c55e';
+  bar.style.width = score + '%';
+  bar.style.background = col;
+  mini.innerText = score;
+  mini.style.color = col;
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// PLATFORM DETECTION
+// ─────────────────────────────────────────────────────────────────────────────
+function detectPlatform() {
+  if (S.meta.platform) { S.platform = S.meta.platform; }
+  else if (S.csvData['processes.csv'] || S.csvData['services.csv']) { S.platform = 'win'; }
+  else if (S.csvData['systemd_services.csv'] || S.raw['auth.log']) { S.platform = 'nix'; }
+  const badge = document.getElementById('side-platform');
+  badge.className = S.platform === 'win' ? 'tag tag-blue' : S.platform === 'nix' ? 'tag tag-green' : 'tag tag-gray';
+  badge.textContent = S.platform === 'win' ? 'Windows' : S.platform === 'nix' ? 'Linux' : '?';
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// BUILD NAV
+// ─────────────────────────────────────────────────────────────────────────────
+function buildNav() {
+  const nav = document.getElementById('viewer-nav');
+  // Hide loading spinner BEFORE clearing innerHTML (it lives inside nav)
+  const navLoading = document.getElementById('nav-loading');
+  if (navLoading) navLoading.style.display = 'none';
+  nav.innerHTML = '';
+
+  // Special views
+  const spec = document.createElement('div');
+  spec.innerHTML = '<div class="nav-section">Vues</div>';
+  nav.appendChild(spec);
+  const dashBtn = navBtn('dashboard','Vue d\'ensemble','fa-gauge-high');
+  dashBtn.classList.add('active');
+  nav.appendChild(dashBtn);
+  nav.appendChild(navBtn('timeline','Timeline','fa-clock-rotate-left'));
+  nav.appendChild(navBtn('proctree','Arbre Processus','fa-diagram-project'));
+  const iocNavBtn = navBtn('ioccenter','IOC Center','fa-crosshairs', S.iocs.length);
+  const iocBadge = iocNavBtn.querySelector('.badge');
+  if (iocBadge && S.iocs.some(i=>i.severity==='critical'||i.severity==='high')) {
+    iocBadge.style.background = 'rgba(244,63,94,.2)';
+    iocBadge.style.color = '#f43f5e';
+  }
+  nav.appendChild(iocNavBtn);
+  nav.appendChild(navBtn('notes','Notes Analyste','fa-pen-to-square'));
+
+  // Data categories
+  const dataDiv = document.createElement('div');
+  dataDiv.innerHTML = '<div class="nav-section" style="margin-top:8px;">Données</div>';
+  nav.appendChild(dataDiv);
+
+  const usedCats = new Set();
+  Object.entries(S.csvData).forEach(([fname]) => {
+    for (const k in FILE_MAP) {
+      if (fname.includes(k)) { usedCats.add(FILE_MAP[k].cat); break; }
+    }
+  });
+
+  Object.entries(CAT_META).forEach(([cat, meta]) => {
+    if (!usedCats.has(cat)) return;
+    const count = (S.cats[cat] || []).length;
+    const b = navBtn(`cat_${cat}`, meta.lbl, meta.icon, count);
+    b.dataset.cat = cat;
+    b.onclick = () => {
+      activateNav(b);
+      document.getElementById('view-title').innerText = meta.lbl.toUpperCase();
+      document.getElementById('global-search').disabled = false;
+      setView('table');
+      renderCategoryWithTabs(S.cats[cat] || [], cat);
+    };
+    nav.appendChild(b);
+  });
+
+  // Raw files
+  if (Object.keys(S.raw).length > 0) {
+    const rawDiv = document.createElement('div');
+    rawDiv.innerHTML = '<div class="nav-section" style="margin-top:8px;">Fichiers bruts</div>';
+    nav.appendChild(rawDiv);
+    Object.keys(S.raw).slice(0, 30).forEach(fname => {
+      const b = document.createElement('button');
+      b.className = 'nav-btn cs';
+      b.style.fontSize = '10px';
+      b.innerHTML = `<i class="fa-regular fa-file-lines w-4 text-center" style="color:var(--muted);"></i> <span class="truncate">${fname}</span>`;
+      b.onclick = () => {
+        activateNav(b);
+        document.getElementById('view-title').innerText = fname;
+        setView('file');
+        document.getElementById('file-content').value = S.raw[fname];
+        document.getElementById('file-path-label').textContent = fname;
+      };
+      nav.appendChild(b);
+    });
+  }
+
+  // Global search wiring
+  document.getElementById('global-search').oninput = (e) => {
+    const term = e.target.value.toLowerCase();
+    if (!term) { renderTable(S.cats[S.currentCat] || []); return; }
+    const cat = document.querySelector('.nav-btn.active')?.dataset.cat;
+    if (cat) renderTable((S.cats[cat]||[]).filter(r => JSON.stringify(r).toLowerCase().includes(term)));
+  };
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// DASHBOARD
+// ─────────────────────────────────────────────────────────────────────────────
+function updateDash() {
+  const score = computeThreatScore();
+  updateThreatUI(score);
+
+  // KPIs
+  const sys = S.csvData['os_full.csv']?.[0] || S.csvData['os_info.csv']?.[0];
+  document.getElementById('kpi-os').textContent =
+    sys?.OsName || sys?.os_name || S.meta.os_name || S.meta.os || S.meta.Os || '-';
+  document.getElementById('kpi-kernel').textContent =
+    sys?.OsVersion || sys?.OsBuildNumber || sys?.kernel || S.meta.kernel || S.meta.build || '-';
+
+  const procs = S.cats.proc || [];
+  document.getElementById('kpi-procs').textContent = procs.length;
+
+  const nets = S.cats.net || [];
+  document.getElementById('kpi-conns').textContent = nets.length;
+
+  document.getElementById('kpi-iocs').textContent = S.iocs.length;
+  document.getElementById('kpi-files').textContent = Object.keys(S.csvData).length + Object.keys(S.raw).length;
+
+  // Meta
+  document.getElementById('meta-date').textContent =
+    S.meta.collection_start || S.meta.collection_time || S.meta.CollectionTime || '-';
+  document.getElementById('meta-version').textContent =
+    S.meta.titan_version || S.meta.collector_version || S.meta.Version || '-';
+
+  // IOC table (dashboard)
+  const body = document.getElementById('ioc-dash-body');
+  const crits = S.iocs.filter(i=>i.severity==='critical'||i.severity==='high').slice(0,15);
+  document.getElementById('ioc-count-dash').textContent = crits.length + ' détections';
+  body.innerHTML = crits.map(h =>
+    `<tr class="ioc-${h.severity}">
+       <td class="td w-28 whitespace-nowrap">
+         <span class="mitre-badge" title="${h.rule.name}">${h.rule.mitre}</span>
+       </td>
+       <td class="td"><span class="tag tag-${h.severity==='critical'?'red':'orange'}">${h.severity}</span> ${h.rule.name}</td>
+       <td class="td" style="color:var(--muted);max-width:350px;overflow:hidden;text-overflow:ellipsis;">${escHtml(h.det)}</td>
+       <td class="td text-right" style="color:var(--muted);font-size:9px;">${h.fname}</td>
+     </tr>`
+  ).join('');
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// CHARTS
+// ─────────────────────────────────────────────────────────────────────────────
+const CHART_OPTS = {
+  responsive:true, maintainAspectRatio:false,
+  animation:{duration:400},
+  plugins:{legend:{display:false}},
+  scales:{
+    x:{grid:{color:'rgba(30,41,59,.5)'},ticks:{color:'#64748b',font:{size:9},maxRotation:30}},
+    y:{grid:{color:'rgba(30,41,59,.5)'},ticks:{color:'#64748b',font:{size:9}}}
+  }
+};
+const PIE_OPTS = {
+  responsive:true, maintainAspectRatio:false,
+  animation:{duration:400},
+  plugins:{legend:{position:'right',labels:{color:'#94a3b8',boxWidth:8,font:{size:9},padding:6}}}
+};
+const COLORS = ['#3b82f6','#22c55e','#f43f5e','#facc15','#a855f7','#22d3ee','#fb923c','#14b8a6'];
+
+function renderCharts() {
+  Object.values(S.charts).forEach(c => { try { c.destroy(); } catch(e){} });
+  S.charts = {};
+
+  // Processes donut
+  const procs = S.cats.proc || [];
+  const pf = getFreq(procs, 'Name') || getFreq(procs, 'process_name');
+  S.charts.procs = new Chart(document.getElementById('chartProcs'), {
+    type:'doughnut',
+    data:{labels:pf.labels, datasets:[{data:pf.data, backgroundColor:COLORS, borderWidth:0}]},
+    options:{...PIE_OPTS}
+  });
+
+  // Ports bar
+  const nets = S.cats.net || [];
+  const nf = getFreq(nets, 'RemotePort') || getFreq(nets, 'remote_port');
+  S.charts.ports = new Chart(document.getElementById('chartPorts'), {
+    type:'bar',
+    data:{labels:nf.labels, datasets:[{data:nf.data, backgroundColor:'#3b82f6', borderRadius:3, borderWidth:0}]},
+    options:{...CHART_OPTS, plugins:{legend:{display:false}}}
+  });
+
+  // IOC severity donut
+  const sevCounts = {critical:0,high:0,medium:0,low:0};
+  S.iocs.forEach(i => sevCounts[i.severity]++);
+  S.charts.sev = new Chart(document.getElementById('chartSev'), {
+    type:'doughnut',
+    data:{
+      labels:['Critical','High','Medium','Low'],
+      datasets:[{data:Object.values(sevCounts), backgroundColor:['#f43f5e','#fb923c','#facc15','#3b82f6'], borderWidth:0}]
+    },
+    options:{...PIE_OPTS}
+  });
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// TABLE VIEW
+// ─────────────────────────────────────────────────────────────────────────────
+let _currentCatData = []; // full merged data for current category
+
+function renderCategoryWithTabs(catData, catKey) {
+  _currentCatData = catData;
+
+  // Group rows by source file
+  const bySource = {};
+  catData.forEach(r => {
+    const src = r._source || 'unknown';
+    if (!bySource[src]) bySource[src] = [];
+    bySource[src].push(r);
+  });
+
+  const sources = Object.keys(bySource);
+  const tabsEl = document.getElementById('tbl-tabs');
+  tabsEl.innerHTML = '';
+
+  tabsEl.style.display = 'flex';
+
+  // "Tout" tab
+  const allBtn = document.createElement('button');
+  allBtn.className = 'text-[9px] font-bold px-2 py-0.5 rounded cs';
+  allBtn.style.cssText = 'background:var(--blue);color:white;border:1px solid var(--blue);white-space:nowrap;';
+  allBtn.textContent = `Tout (${catData.length})`;
+  allBtn.onclick = () => {
+    setActiveTab(allBtn);
+    renderTable(catData);
+  };
+  tabsEl.appendChild(allBtn);
+
+  // One tab per source file
+  sources.forEach(src => {
+    const rows = bySource[src];
+    const btn = document.createElement('button');
+    btn.className = 'text-[9px] font-bold px-2 py-0.5 rounded cs';
+    btn.style.cssText = 'background:var(--bg-2);color:var(--muted);border:1px solid var(--border);white-space:nowrap;';
+    const hasIOC = rows.some(r => IOC_RULES.some(rule => { try { return rule.match(r); } catch(e){ return false; } }));
+    btn.innerHTML = `${src}${hasIOC ? ' <span style="color:var(--red);">⚠</span>' : ''} <span style="opacity:.6;">(${rows.length})</span>`;
+    btn.onclick = () => {
+      setActiveTab(btn);
+      renderTable(rows);
+    };
+    tabsEl.appendChild(btn);
+  });
+
+  // Show first source by default if only 1, otherwise show "Tout"
+  if (sources.length === 1) {
+    renderTable(bySource[sources[0]]);
+    setActiveTab(tabsEl.children[1] || tabsEl.children[0]);
+  } else {
+    // Default: show first individual source (avoids mixed-column confusion)
+    renderTable(bySource[sources[0]]);
+    if (tabsEl.children[1]) setActiveTab(tabsEl.children[1]);
+  }
+}
+
+function setActiveTab(btn) {
+  Array.from(document.getElementById('tbl-tabs').children).forEach(b => {
+    b.style.background = 'var(--bg-2)';
+    b.style.color = 'var(--muted)';
+    b.style.borderColor = 'var(--border)';
+  });
+  btn.style.background = 'var(--blue)';
+  btn.style.color = 'white';
+  btn.style.borderColor = 'var(--blue)';
+}
+
+function renderTable(data) {
+  const thead = document.getElementById('dyn-thead');
+  const tbody = document.getElementById('dyn-tbody');
+  thead.innerHTML = ''; tbody.innerHTML = '';
+  if (!data || !data.length) {
+    tbody.innerHTML = `<tr><td colspan="99" class="td text-center py-8" style="color:var(--muted);">Aucune donnée</td></tr>`;
+    document.getElementById('tbl-status').textContent = '0 lignes';
+    return;
+  }
+
+  // Use columns from first row that has the most keys (most complete row)
+  const cols = Object.keys(data.reduce((a,b) =>
+    Object.keys(b).length > Object.keys(a).length ? b : a, data[0])
+  ).filter(k => !k.startsWith('_'));
+
+  // Header
+  thead.innerHTML = '<tr>' + cols.map(c =>
+    `<th class="th" onclick="sortTable(this,'${c}')">${c} <i class="fa-solid fa-sort ml-1" style="opacity:.3;font-size:8px;"></i></th>`
+  ).join('') + '</tr>';
+
+  // Rows (max 2000)
+  let iocRows = 0;
+  data.slice(0, 2000).forEach(row => {
+    const isIOC = IOC_RULES.some(r => { try { return r.match(row); } catch(e){return false;} });
+    if (isIOC) iocRows++;
+    const tr = document.createElement('tr');
+    if (isIOC) {
+      const sev = IOC_RULES.find(r => { try { return r.match(row); } catch(e){return false;} })?.sev;
+      tr.className = `ioc-${sev}`;
+    }
+    cols.forEach(c => {
+      const td = document.createElement('td');
+      td.className = 'td';
+      const val = row[c] !== undefined ? String(row[c]) : '';
+      td.textContent = val;
+      td.title = val;
+      // VirusTotal link for hashes
+      if ((c.toLowerCase().includes('sha256') || c.toLowerCase().includes('hash')) && /^[a-f0-9]{64}$/i.test(val)) {
+        td.innerHTML = `${escHtml(val)} <a href="https://www.virustotal.com/gui/file/${val}" target="_blank" class="vt-link" title="VirusTotal"><i class="fa-solid fa-magnifying-glass"></i></a>`;
+      }
+      tr.appendChild(td);
+    });
+    tbody.appendChild(tr);
+  });
+
+  document.getElementById('tbl-status').textContent = `${data.length} lignes` + (data.length > 2000 ? ' (2000 affichées)' : '');
+  document.getElementById('tbl-ioc-count').textContent = iocRows > 0 ? `⚠ ${iocRows} IOC` : '';
+
+  // Search
+  document.getElementById('global-search').oninput = (e) => {
+    const t = e.target.value.toLowerCase();
+    Array.from(tbody.rows).forEach(row => {
+      row.style.display = row.innerText.toLowerCase().includes(t) ? '' : 'none';
+    });
+  };
+}
+
+let sortAsc = {};
+function sortTable(th, col) {
+  const tbody = document.getElementById('dyn-tbody');
+  const rows = Array.from(tbody.rows);
+  const asc = !sortAsc[col];
+  sortAsc[col] = asc;
+  rows.sort((a,b) => {
+    const ai = Array.from(a.cells).findIndex((_,i) => true) || 0;
+    const av = a.cells[Array.from(document.querySelectorAll('.th')).indexOf(th)]?.textContent || '';
+    const bv = b.cells[Array.from(document.querySelectorAll('.th')).indexOf(th)]?.textContent || '';
+    return asc ? av.localeCompare(bv) : bv.localeCompare(av);
+  });
+  rows.forEach(r => tbody.appendChild(r));
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// TIMELINE
+// ─────────────────────────────────────────────────────────────────────────────
+const TL_SOURCES = [
+  {files:['security_critical_events.csv'], type:'security', col:'var(--red)',
+   getTime: r => r.TimeCreated || r.timestamp, getText: r => `[${r.EventId||r.event_id}] ${r.Message||r.detail}`},
+  {files:['processes.csv'],               type:'process',  col:'var(--green)',
+   getTime: r => r.CreationDate || r.StartTime || r.start_time, getText: r => `Process: ${r.Name||r.process_name} (PID ${r.ProcessId||r.pid})`},
+  {files:['tcp_connections.csv'],         type:'network',  col:'var(--cyan)',
+   getTime: r => r.CreationTime, getText: r => `${r.State||r.state} → ${r.RemoteAddress||r.remote_address}:${r.RemotePort||r.remote_port}`},
+  {files:['autoruns_hklm.csv','autoruns_hkcu.csv'],type:'security',col:'var(--orange)',
+   getTime: r => r.LastWrite || r.LastModified, getText: r => `Autorun: ${r.Name} → ${r.Command||r.ImagePath}`},
+  {files:['hotfixes.csv'],                type:'software', col:'var(--purple)',
+   getTime: r => r.InstalledOn, getText: r => `Hotfix: ${r.HotFixId} - ${r.Description}`},
+  {files:['scheduled_tasks.csv'],         type:'security', col:'var(--orange)',
+   getTime: r => r.LastRunTime, getText: r => `Task: ${r.Name} → ${r.Command}`},
+  {files:['login_history_success.txt'],   type:'login',    col:'var(--blue)',
+   getTime: r => r.time, getText: r => `Login: ${r.user} from ${r.host}`},
+];
+
+let TL_DATA = [];
+let TL_FILTER = 'all';
+
+function buildTimeline() {
+  TL_DATA = [];
+  TL_SOURCES.forEach(src => {
+    src.files.forEach(f => {
+      const rows = S.csvData[f] || [];
+      rows.forEach(r => {
+        const ts = src.getTime(r);
+        if (!ts || ts === 'N/A') return;
+        const d = new Date(ts);
+        if (isNaN(d.getTime())) return;
+        TL_DATA.push({ts:d, type:src.type, col:src.col, text:src.getText(r), src:f, row:r});
+      });
+    });
+  });
+  TL_DATA.sort((a,b) => b.ts - a.ts);
+}
+
+function renderTimeline() {
+  if (!TL_DATA.length) buildTimeline();
+  const list = document.getElementById('timeline-list');
+  const empty = document.getElementById('tl-empty');
+  const filtered = TL_FILTER==='all' ? TL_DATA : TL_DATA.filter(e=>e.type===TL_FILTER);
+  list.innerHTML = '';
+  if (!filtered.length) { empty.style.display='block'; return; }
+  empty.style.display = 'none';
+  filtered.slice(0, 500).forEach(e => {
+    const isIOC = IOC_RULES.some(r => { try { return r.match(e.row); } catch(err){ return false;} });
+    list.insertAdjacentHTML('beforeend',
+      `<div class="timeline-event ${isIOC?'ioc-high':''}">
+         <div class="timeline-dot" style="background:${e.col};${isIOC?'box-shadow:0 0 6px '+e.col:''}"></div>
+         <div style="flex:1;">
+           <div class="text-[10px] font-mono" style="color:var(--muted);">${e.ts.toISOString().replace('T',' ').slice(0,19)}</div>
+           <div class="text-xs font-mono text-white">${escHtml(e.text.slice(0,200))}</div>
+           <div class="text-[9px] mt-0.5" style="color:var(--muted);">${e.src}${isIOC?' <span class="tag tag-orange">IOC</span>':''}</div>
+         </div>
+       </div>`
+    );
+  });
+}
+
+function filterTimeline(f) {
+  TL_FILTER = f;
+  document.querySelectorAll('.tl-filter').forEach(b => b.style.opacity = b.dataset.f===f ? '1' : '0.5');
+  renderTimeline();
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// PROCESS TREE
+// ─────────────────────────────────────────────────────────────────────────────
+function renderProcTree() {
+  const procs = S.cats.proc || [];
+  if (!procs.length) { document.getElementById('proc-tree-root').innerHTML = '<p style="color:var(--muted);font-size:12px;">Aucun processus</p>'; return; }
+
+  // Build map
+  const byPid = {}; const roots = [];
+  procs.forEach(r => {
+    const pid = r.ProcessId || r.pid || r.PID;
+    const ppid = r.ParentProcessId || r.ppid || r.PPID;
+    const name = r.Name || r.process_name || r.COMMAND || 'unknown';
+    byPid[pid] = {pid, ppid, name, row:r, children:[]};
+  });
+  Object.values(byPid).forEach(n => {
+    const par = byPid[n.ppid];
+    if (par && par !== n) par.children.push(n); else roots.push(n);
+  });
+
+  document.getElementById('tree-count').textContent = `${procs.length} processus`;
+
+  function renderNode(node, depth=0) {
+    const ioc = IOC_RULES.some(r => { try { return r.match(node.row); } catch(e){ return false; } });
+    const hasKids = node.children.length > 0;
+    const div = document.createElement('div');
+    div.className = 'tree-node' + (hasKids?' ':'');
+    div.innerHTML = `
+      <div class="tree-label" style="${ioc?'color:var(--red);background:rgba(244,63,94,.07);':''}" onclick="this.parentElement.classList.toggle('tree-collapsed')">
+        ${hasKids ? `<i class="fa-solid fa-caret-down" style="color:var(--muted);font-size:9px;"></i>` : `<span style="width:10px;display:inline-block;"></span>`}
+        <i class="fa-solid fa-circle" style="font-size:5px;color:${ioc?'var(--red)':'var(--muted)'};"></i>
+        <span style="color:${ioc?'var(--red)':'white'};font-weight:${ioc?700:400};">${escHtml(node.name)}</span>
+        <span style="color:var(--muted);">(${node.pid})</span>
+        ${ioc ? '<span class="tag tag-red ml-1">IOC</span>' : ''}
+        ${node.row.UserName||node.row.user ? `<span style="color:var(--muted);font-size:9px;">${escHtml(node.row.UserName||node.row.user)}</span>` : ''}
+      </div>`;
+    if (hasKids) {
+      const ch = document.createElement('div');
+      ch.className = 'tree-children';
+      node.children.forEach(c => ch.appendChild(renderNode(c, depth+1)));
+      div.appendChild(ch);
+    }
+    return div;
+  }
+
+  const root = document.getElementById('proc-tree-root');
+  root.innerHTML = '';
+  (roots.length ? roots : Object.values(byPid).slice(0,50)).forEach(n => root.appendChild(renderNode(n)));
+}
+
+function expandAllTree() {
+  document.querySelectorAll('.tree-collapsed').forEach(n => n.classList.remove('tree-collapsed'));
+}
+function collapseAllTree() {
+  document.querySelectorAll('.tree-node').forEach(n => n.classList.add('tree-collapsed'));
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// IOC CENTER
+// ─────────────────────────────────────────────────────────────────────────────
+function renderIOCCenter() {
+  const cnt = {critical:0,high:0,medium:0,low:0};
+  S.iocs.forEach(i => cnt[i.severity]++);
+  ['c','h','m','l'].forEach((k,i) => {
+    document.getElementById(`ioc-cnt-${k}`).textContent = Object.values(cnt)[i];
+  });
+
+  const list = document.getElementById('ioc-list');
+  list.innerHTML = '';
+  const sorted = [...S.iocs].sort((a,b) => {
+    const o = {critical:0,high:1,medium:2,low:3};
+    return o[a.severity]-o[b.severity];
+  });
+
+  sorted.forEach(h => {
+    list.insertAdjacentHTML('beforeend',
+      `<div class="ioc-${h.severity} rounded p-3" style="border-radius:6px;">
+         <div class="flex items-start gap-3">
+           <div class="flex-shrink-0 pt-0.5">
+             <span class="mitre-badge" title="MITRE ATT&CK ${h.rule.mitre}">${h.rule.mitre}</span>
+           </div>
+           <div class="flex-1 min-w-0">
+             <div class="flex items-center gap-2 mb-1">
+               <span class="tag tag-${h.severity==='critical'?'red':h.severity==='high'?'orange':h.severity==='medium'?'yellow':'blue'}">${h.severity}</span>
+               <span class="text-xs font-bold text-white">${escHtml(h.rule.name)}</span>
+             </div>
+             <div class="text-[10px] font-mono" style="color:var(--text);word-break:break-all;">${escHtml(h.det)}</div>
+             <div class="text-[9px] mt-1" style="color:var(--muted);">Source: ${h.fname}</div>
+           </div>
+         </div>
+       </div>`
+    );
+  });
+
+  if (!sorted.length) {
+    list.innerHTML = '<div class="text-center py-12" style="color:var(--muted);">Aucun IOC détecté - système propre ou collecte partielle</div>';
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// ANALYST NOTES
+// ─────────────────────────────────────────────────────────────────────────────
+async function loadNotes() {
+  try {
+    const r = await fetch(API_NOTES);
+    const j = await r.json();
+    S.notes = j.notes || [];
+  } catch(e) { S.notes = []; }
+}
+
+function renderNotes() {
+  const list = document.getElementById('notes-list');
+  list.innerHTML = '';
+  if (!S.notes.length) {
+    list.innerHTML = '<p style="color:var(--muted);font-size:12px;text-align:center;padding:24px;">Aucune note pour l\'instant</p>';
+    return;
+  }
+  S.notes.slice().reverse().forEach(n => {
+    list.insertAdjacentHTML('beforeend',
+      `<div class="note-card">
+         <div class="flex items-center gap-2 mb-2">
+           <span class="tag tag-${tagColor(n.tag)}">${n.tag}</span>
+           <span class="text-[10px]" style="color:var(--muted);">${n.author} - ${n.created_at}</span>
+           <button onclick="deleteNote(${n.id})" class="ml-auto text-[9px] cs" style="color:var(--muted);" title="Supprimer"><i class="fa-solid fa-trash"></i></button>
+         </div>
+         <div class="text-xs font-mono text-white whitespace-pre-wrap">${escHtml(n.content)}</div>
+       </div>`
+    );
+  });
+}
+
+function tagColor(t) {
+  return {observation:'gray',ioc:'red',hypothesis:'purple',action:'blue',timeline:'cyan'}[t] || 'gray';
+}
+
+async function addNote() {
+  const content = document.getElementById('note-content').value.trim();
+  const tag     = document.getElementById('note-tag').value;
+  if (!content) return;
+  try {
+    const r = await fetch(API_NOTES, {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({content, tag})
+    });
+    const j = await r.json();
+    if (j.ok) {
+      document.getElementById('note-content').value = '';
+      await loadNotes();
+      renderNotes();
+    }
+  } catch(e) {}
+}
+
+async function deleteNote(id) {
+  if (!confirm('Supprimer cette note ?')) return;
+  try {
+    await fetch(`${API_NOTES}/${id}`, {method:'DELETE'});
+    await loadNotes();
+    renderNotes();
+  } catch(e) {}
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// EXPORT REPORT
+// ─────────────────────────────────────────────────────────────────────────────
+function exportReport() {
+  const score = computeThreatScore();
+  const now = new Date().toISOString().replace('T',' ').slice(0,19);
+  const criticals = S.iocs.filter(i=>i.severity==='critical'||i.severity==='high');
+
+  const html = `<!DOCTYPE html><html lang="fr"><head><meta charset="UTF-8">
+<title>TITAN Report - {{ machine.hostname }}</title>
+<style>
+  body{font-family:monospace;background:#020617;color:#cbd5e1;padding:40px;max-width:1200px;margin:auto;}
+  h1{color:#3b82f6;} h2{color:#94a3b8;border-bottom:1px solid #1e293b;padding-bottom:8px;}
+  table{width:100%;border-collapse:collapse;margin-top:12px;font-size:11px;}
+  th{background:#0f172a;color:#64748b;padding:6px 10px;text-align:left;}
+  td{padding:5px 10px;border-bottom:1px solid rgba(30,41,59,.5);}
+  .crit{background:rgba(244,63,94,.08);} .high{background:rgba(251,146,60,.08);}
+  .badge{padding:1px 5px;border-radius:3px;font-size:9px;font-weight:700;}
+  .r{color:#f43f5e;} .o{color:#fb923c;} .y{color:#facc15;} .b{color:#3b82f6;}
+</style></head><body>
+<h1>🛡 TITAN DFIR Report</h1>
+<table><tr><th>Champ</th><th>Valeur</th></tr>
+<tr><td>Machine</td><td>{{ machine.hostname }}</td></tr>
+<tr><td>Ticket</td><td>{{ machine.ticket_id or 'N/A' }}</td></tr>
+<tr><td>Analyste</td><td>{{ current_user.username }}</td></tr>
+<tr><td>Rapport généré</td><td>${now}</td></tr>
+<tr><td>Collecte</td><td>${S.meta.collection_start||'-'}</td></tr>
+<tr><td>OS</td><td>${S.meta.os_name||'-'}</td></tr>
+<tr><td>Threat Score</td><td style="color:${score>=70?'#f43f5e':score>=40?'#fb923c':'#22c55e'}"><b>${score}/100</b></td></tr>
+</table>
+<h2 style="margin-top:32px;">IOC Détectés (${S.iocs.length})</h2>
+<table><tr><th>MITRE</th><th>Sévérité</th><th>Règle</th><th>Détail</th><th>Source</th></tr>
+${S.iocs.map(h=>`<tr class="${h.severity==='critical'?'crit':h.severity==='high'?'high':''}">
+  <td><span class="badge b">${h.rule.mitre}</span></td>
+  <td><span class="badge ${h.severity==='critical'?'r':h.severity==='high'?'o':h.severity==='medium'?'y':'b'}">${h.severity}</span></td>
+  <td>${h.rule.name}</td>
+  <td style="word-break:break-all;">${h.det.replace(/</g,'&lt;')}</td>
+  <td style="color:#64748b;">${h.fname}</td>
+</tr>`).join('')}
+</table>
+<h2 style="margin-top:32px;">Notes Analyste (${S.notes.length})</h2>
+${S.notes.map(n=>`<div style="background:#0f172a;border:1px solid #1e293b;border-radius:6px;padding:12px;margin:8px 0;">
+  <div style="font-size:10px;color:#64748b;margin-bottom:6px;">[${n.tag}] ${n.author} - ${n.created_at}</div>
+  <div>${n.content.replace(/</g,'&lt;')}</div>
+</div>`).join('')}
+</body></html>`;
+
+  const blob = new Blob([html], {type:'text/html'});
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `TITAN_Report_{{ machine.hostname }}_${now.replace(/[: ]/g,'-')}.html`;
+  a.click();
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// UTILS
+// ─────────────────────────────────────────────────────────────────────────────
+function escHtml(s) {
+  return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+function copyRawFile() {
+  const txt = document.getElementById('file-content').value;
+  navigator.clipboard.writeText(txt).then(() => {
+    const btn = document.querySelector('#view-file button');
+    if(btn){btn.textContent='✓ Copié'; setTimeout(()=>{btn.innerHTML='<i class="fa-regular fa-copy mr-1"></i>Copier';},1500);}
+  });
+}
+</script>
+{% endblock %}

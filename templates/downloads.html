@@ -1,0 +1,289 @@
+{% extends "base.html" %}
+{% block title %}Arsenal{% endblock %}
+
+{% block scripts_head %}
+<link href="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/themes/prism-tomorrow.min.css" rel="stylesheet" />
+<script src="https://cdnjs.cloudflare.com/ajax/libs/ace/1.4.12/ace.js"></script>
+{% endblock %}
+
+{% block content %}
+<!-- page-content removed -->
+
+  <div style="margin-bottom:28px;">
+    <h2 style="font-size:22px;font-weight:700;color:var(--text-1);margin-bottom:4px;">Centre d'armement</h2>
+    <p style="font-size:13px;color:var(--text-2);">Dépôt centralisé des agents et scripts TITAN.</p>
+  </div>
+
+  <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:20px;">
+    {% for script in scripts %}
+    <div class="card" style="padding:24px;position:relative;overflow:hidden;transition:border-color .2s;"
+      onmouseover="this.style.borderColor='var(--border-strong)'" onmouseout="this.style.borderColor='var(--border)'">
+
+      <!-- Icône fond -->
+      <div style="position:absolute;top:0;right:0;padding:20px;opacity:.04;pointer-events:none;">
+        <i class="fa-brands {{ script.icon }}" style="font-size:90px;"></i>
+      </div>
+
+      <div style="position:relative;z-index:1;">
+        <!-- En-tête -->
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:20px;">
+          <div style="display:flex;align-items:center;gap:14px;">
+            <div style="padding:12px;background:var(--surface-3);border:1px solid var(--border);border-radius:3px;">
+              <i class="fa-brands {{ script.icon }}" style="font-size:28px;color:var(--text-2);"></i>
+            </div>
+            <div>
+              <h3 style="font-size:16px;font-weight:700;color:var(--text-1);letter-spacing:.02em;">{{ script.name }}</h3>
+              <span style="font-family:'Helvetica',monospace;font-size:10px;background:var(--surface-3);color:var(--text-3);padding:2px 8px;border-radius:4px;border:1px solid var(--border);">{{ script.slug|upper }}</span>
+            </div>
+          </div>
+          {% if current_user.role == 'admin' %}
+          <button onclick="openModal('edit-desc-{{ script.id }}')" style="background:none;border:none;color:var(--text-3);cursor:pointer;padding:4px;" onmouseover="this.style.color='var(--text-1)'" onmouseout="this.style.color='var(--text-3)'">
+            <i class="fa-solid fa-pen-to-square"></i>
+          </button>
+          {% endif %}
+        </div>
+
+        <p style="font-size:12px;color:var(--text-2);line-height:1.6;margin-bottom:20px;height:40px;overflow:hidden;">{{ script.description }}</p>
+
+        <!-- Version active -->
+        <div style="background:var(--bg);border:1px solid var(--border);border-radius:2px;padding:16px;margin-bottom:16px;">
+          <label class="form-label" style="margin-bottom:10px;display:block;">Version active</label>
+
+          {% if script.versions %}
+          <div style="display:flex;gap:8px;height:38px;">
+            <select id="select-{{ script.id }}" onchange="updateLink({{ script.id }})"
+              class="form-input" style="flex:1;font-family:'Helvetica',monospace;font-size:11px;">
+              {% for ver in script.versions %}
+              <option value="{{ ver.id }}"
+                data-url="{{ url_for('static', filename=ver.file_path) }}"
+                data-note="{{ ver.admin_note }}"
+                data-tuto="{{ ver.tutorial_content }}"
+                data-locked="{{ 'true' if ver.is_locked else 'false' }}">
+                {{ ver.version_number }} {{ '(LOCK)' if ver.is_locked }} ({{ ver.upload_date.strftime('%d/%m') }})
+              </option>
+              {% endfor %}
+            </select>
+            <button onclick="showTuto({{ script.id }})" title="Guide" class="btn btn-ghost" style="width:38px;padding:0;display:flex;align-items:center;justify-content:center;flex-shrink:0;"><i class="fa-solid fa-book" style="font-size:13px;"></i></button>
+            <button onclick="inspectCode({{ script.id }})" title="Code" class="btn btn-ghost" style="width:38px;padding:0;display:flex;align-items:center;justify-content:center;flex-shrink:0;"><i class="fa-solid fa-code" style="font-size:13px;"></i></button>
+
+            {% if current_user.role == 'admin' %}
+            <form id="form-lock-{{ script.id }}" method="POST" action="" style="height:38px;">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+              <button type="submit" title="Lock/Unlock" style="height:100%;width:38px;background:var(--surface-2);border:1px solid var(--border);color:var(--text-3);border-radius:2px;cursor:pointer;transition:all .15s;" onmouseover="this.style.borderColor='#fb923c';this.style.color='#fb923c'" onmouseout="this.style.borderColor='var(--border)';this.style.color='var(--text-3)'"><i class="fa-solid fa-lock" style="font-size:12px;"></i></button>
+            </form>
+            <form id="form-delete-{{ script.id }}" method="POST" action="" onsubmit="return confirm('Supprimer cette version ?');" style="height:38px;">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+              <button type="submit" title="Supprimer" style="height:100%;width:38px;background:var(--surface-2);border:1px solid var(--border);color:var(--text-3);border-radius:2px;cursor:pointer;transition:all .15s;" onmouseover="this.style.borderColor='var(--danger)';this.style.color='var(--danger)'" onmouseout="this.style.borderColor='var(--border)';this.style.color='var(--text-3)'"><i class="fa-solid fa-trash" style="font-size:12px;"></i></button>
+            </form>
+            {% endif %}
+          </div>
+
+          <div style="margin-top:10px;display:flex;align-items:flex-start;gap:8px;font-family:'Helvetica',monospace;font-size:11px;color:var(--text-2);">
+            <i class="fa-solid fa-info-circle" style="color:var(--accent);margin-top:2px;"></i>
+            <span id="note-{{ script.id }}">…</span>
+          </div>
+
+          <a id="btn-{{ script.id }}" href="#" class="btn btn-primary" style="display:flex;align-items:center;justify-content:center;gap:8px;margin-top:14px;text-decoration:none;">
+            <i class="fa-solid fa-download"></i> Télécharger
+          </a>
+          <button id="btn-lock-{{ script.id }}" style="display:none;width:100%;margin-top:14px;padding:10px;background:var(--surface-3);border:1px solid rgba(239,68,68,0.3);border-radius:2px;color:#f87171;font-weight:700;font-size:12px;cursor:not-allowed;">
+            <i class="fa-solid fa-ban" style="margin-right:6px;"></i> Version verrouillée
+          </button>
+
+          {% else %}
+          <div style="font-size:12px;color:var(--text-3);text-align:center;padding:16px;">Aucune version disponible.</div>
+          {% endif %}
+        </div>
+
+        {% if current_user.role == 'admin' %}
+        <button onclick="openUploadModal({{ script.id }}, '{{ script.name }}', '{{ script.slug }}')"
+          style="width:100%;padding:8px;background:transparent;border:1px dashed var(--border);color:var(--text-3);border-radius:2px;font-size:11px;font-weight:700;cursor:pointer;transition:all .15s;text-transform: none;letter-spacing:.05em;"
+          onmouseover="this.style.borderColor='var(--border-strong)';this.style.color='var(--text-1)'" onmouseout="this.style.borderColor='var(--border)';this.style.color='var(--text-3)'">
+          <i class="fa-solid fa-plus" style="margin-right:6px;"></i> Nouvelle version
+        </button>
+        {% endif %}
+      </div>
+    </div>
+
+    {% if current_user.role == 'admin' %}
+    <!-- Modal edit desc -->
+    <div id="edit-desc-{{ script.id }}" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.8);z-index:50;align-items:center;justify-content:center;backdrop-filter:blur(4px);">
+      <div class="card" style="width:420px;padding:24px;">
+        <h3 style="font-weight:700;color:var(--text-1);margin-bottom:16px;">Modifier la description</h3>
+        <form action="{{ url_for('update_script_desc', script_id=script.id) }}" method="POST">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <textarea name="description" class="form-input" style="height:100px;resize:none;margin-bottom:14px;">{{ script.description }}</textarea>
+          <div style="display:flex;justify-content:flex-end;gap:8px;">
+            <button type="button" onclick="closeModal('edit-desc-{{ script.id }}')" class="btn btn-ghost">Annuler</button>
+            <button type="submit" class="btn btn-primary">Sauvegarder</button>
+          </div>
+        </form>
+      </div>
+    </div>
+    {% endif %}
+
+    {% endfor %}
+  </div>
+
+  <!-- Modal guide -->
+  <div id="modal-tuto" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.88);z-index:50;align-items:center;justify-content:center;backdrop-filter:blur(4px);">
+    <div style="background:var(--surface-2);border:1px solid var(--border-strong);border-radius:12px;width:580px;max-height:80vh;display:flex;flex-direction:column;">
+      <div style="padding:16px 20px;border-bottom:1px solid var(--border);background:var(--bg);display:flex;justify-content:space-between;align-items:center;border-radius:12px 12px 0 0;">
+        <div style="display:flex;align-items:center;gap:8px;">
+          <i class="fa-solid fa-book-open" style="color:var(--accent);"></i>
+          <span style="font-weight:700;color:var(--text-1);">Guide d'utilisation</span>
+        </div>
+        <button onclick="closeModal('modal-tuto')" style="background:none;border:none;color:var(--text-2);cursor:pointer;font-size:18px;">×</button>
+      </div>
+      <div style="padding:20px;overflow:auto;background:var(--bg);border-radius:0 0 12px 12px;">
+        <pre id="tuto-content" style="font-family:'Helvetica',monospace;font-size:12px;color:var(--text-2);white-space:pre-wrap;margin:0;"></pre>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal code -->
+  <div id="modal-code" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.88);z-index:50;align-items:center;justify-content:center;backdrop-filter:blur(4px);">
+    <div style="background:var(--surface-2);border:1px solid var(--border-strong);border-radius:12px;width:75vw;height:75vh;display:flex;flex-direction:column;">
+      <div style="padding:16px 20px;border-bottom:1px solid var(--border);background:var(--bg);display:flex;justify-content:space-between;align-items:center;border-radius:12px 12px 0 0;">
+        <div style="display:flex;align-items:center;gap:8px;">
+          <i class="fa-solid fa-code" style="color:#c084fc;"></i>
+          <span style="font-weight:700;color:var(--text-1);">Code source</span>
+        </div>
+        <button onclick="closeModal('modal-code')" style="background:none;border:none;color:var(--text-2);cursor:pointer;font-size:18px;">×</button>
+      </div>
+      <div style="flex:1;overflow:auto;background:#0d1117;border-radius:0 0 12px 12px;">
+        <pre style="margin:0;padding:16px;height:100%;"><code id="code-content" class="language-powershell" style="font-family:'Helvetica',monospace;font-size:12px;"></code></pre>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal upload version (admin) -->
+  {% if current_user.role == 'admin' %}
+  <div id="modal-upload" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.88);z-index:50;align-items:center;justify-content:center;backdrop-filter:blur(4px);">
+    <div style="background:var(--surface-2);border:1px solid var(--border-strong);border-radius:12px;width:800px;height:580px;display:flex;flex-direction:column;">
+      <div style="padding:16px 20px;border-bottom:1px solid var(--border);background:var(--bg);display:flex;justify-content:space-between;align-items:center;border-radius:12px 12px 0 0;">
+        <span style="font-weight:700;color:var(--text-1);" id="upload-title">Déploiement</span>
+        <button onclick="closeModal('modal-upload')" style="background:none;border:none;color:var(--text-2);cursor:pointer;font-size:18px;">×</button>
+      </div>
+      <form id="upload-form" method="POST" enctype="multipart/form-data" style="flex:1;display:flex;flex-direction:column;overflow:hidden;">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <input type="hidden" name="upload_type" id="upload_type" value="file">
+        <div style="display:flex;border-bottom:1px solid var(--border);flex-shrink:0;">
+          <div id="tab-file" onclick="switchTab('file')" style="flex:1;padding:12px;text-align:center;font-size:11px;font-weight:700;cursor:pointer;background:var(--surface-3);color:var(--text-1);border-bottom:2px solid var(--accent);">FILE UPLOAD</div>
+          <div id="tab-editor" onclick="switchTab('editor')" style="flex:1;padding:12px;text-align:center;font-size:11px;font-weight:700;cursor:pointer;color:var(--text-3);transition:all .15s;">CODE EDITOR</div>
+        </div>
+        <div style="padding:20px;display:flex;flex-direction:column;gap:14px;flex:1;overflow-y:auto;">
+          <div style="display:flex;gap:14px;">
+            <div style="flex:1;"><label class="form-label">Version</label><input type="text" name="version" class="form-input" required></div>
+            <div style="flex:2;"><label class="form-label">Note</label><input type="text" name="note" class="form-input"></div>
+          </div>
+          <div><label class="form-label">Guide d'utilisation</label><textarea name="tutorial" class="form-input" style="height:70px;resize:none;font-family:'Helvetica',monospace;font-size:11px;"></textarea></div>
+          <div id="section-file">
+            <div style="border:2px dashed var(--border);border-radius:2px;padding:32px;text-align:center;cursor:pointer;transition:border-color .15s;background:var(--bg);"
+              onclick="document.getElementById('file-input').click()"
+              onmouseover="this.style.borderColor='var(--accent)'" onmouseout="this.style.borderColor='var(--border)'">
+              <i class="fa-solid fa-cloud-arrow-up" style="font-size:28px;color:var(--text-3);display:block;margin-bottom:8px;"></i>
+              <p id="file-label" style="font-size:12px;color:var(--text-2);">Sélectionner un fichier (.ps1 / .sh)</p>
+              <input type="file" id="file-input" name="file" style="display:none;" onchange="document.getElementById('file-label').textContent=this.files[0].name">
+            </div>
+          </div>
+          <div id="section-editor" style="display:none;height:200px;border:1px solid var(--border);border-radius:2px;overflow:hidden;position:relative;">
+            <div id="ace-editor" style="position:absolute;inset:0;"></div>
+            <textarea name="code_content" id="hidden-code" style="display:none;"></textarea>
+          </div>
+        </div>
+        <div style="padding:14px 20px;border-top:1px solid var(--border);background:var(--bg);display:flex;justify-content:flex-end;gap:10px;border-radius:0 0 12px 12px;flex-shrink:0;">
+          <button type="button" onclick="closeModal('modal-upload')" class="btn btn-ghost">Annuler</button>
+          <button type="submit" onclick="prepareSubmit()" class="btn btn-primary">Déployer</button>
+        </div>
+      </form>
+    </div>
+  </div>
+  {% endif %}
+
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/prism.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/components/prism-powershell.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/components/prism-bash.min.js"></script>
+
+<script>
+let editor = null;
+
+function updateLink(id){
+  const select = document.getElementById('select-' + id);
+  const btn = document.getElementById('btn-' + id);
+  const btnLock = document.getElementById('btn-lock-' + id);
+  const note = document.getElementById('note-' + id);
+  const formDel = document.getElementById('form-delete-' + id);
+  const formLock = document.getElementById('form-lock-' + id);
+  if(!select) return;
+  const opt = select.options[select.selectedIndex];
+  const verId = opt.value;
+  const isLocked = opt.getAttribute('data-locked') === 'true';
+  note.innerText = opt.getAttribute('data-note') || '-';
+  if(formDel) formDel.action = '/admin/script/delete_version/' + verId;
+  if(formLock) formLock.action = '/admin/script/toggle_lock/' + verId;
+  if(isLocked){ btn.style.display='none'; btnLock.style.display=''; }
+  else { btn.href = opt.getAttribute('data-url'); btn.style.display='flex'; btnLock.style.display='none'; }
+}
+
+function showTuto(id){
+  const sel = document.getElementById('select-' + id);
+  const content = sel.options[sel.selectedIndex].getAttribute('data-tuto');
+  document.getElementById('tuto-content').innerText = content || 'Aucun guide disponible.';
+  openModal('modal-tuto');
+}
+
+async function inspectCode(id){
+  const sel = document.getElementById('select-' + id);
+  if(!sel) return;
+  document.getElementById('code-content').innerText = 'Chargement…';
+  openModal('modal-code');
+  try {
+    const res = await fetch('/api/get_code/' + sel.value);
+    const json = await res.json();
+    const el = document.getElementById('code-content');
+    el.innerText = json.code;
+    Prism.highlightElement(el);
+  } catch(e){ document.getElementById('code-content').innerText = 'Erreur de chargement.'; }
+}
+
+function openUploadModal(id, name, slug){
+  const form = document.getElementById('upload-form');
+  form.action = '/admin/script/upload_version/' + id;
+  document.getElementById('upload-title').innerText = 'Déploiement : ' + name;
+  openModal('modal-upload');
+  if(!editor){
+    editor = ace.edit('ace-editor');
+    editor.setTheme('ace/theme/tomorrow_night');
+    editor.setFontSize(12);
+  }
+  editor.session.setMode(slug.includes('nix') ? 'ace/mode/sh' : 'ace/mode/powershell');
+}
+
+function switchTab(tab){
+  document.getElementById('upload_type').value = tab;
+  const fSec = document.getElementById('section-file'), eSec = document.getElementById('section-editor');
+  const fTab = document.getElementById('tab-file'), eTab = document.getElementById('tab-editor');
+  if(tab === 'file'){
+    fSec.style.display=''; eSec.style.display='none';
+    fTab.style.borderBottom='2px solid var(--accent)'; fTab.style.color='var(--text-1)';
+    eTab.style.borderBottom='none'; eTab.style.color='var(--text-3)';
+  } else {
+    fSec.style.display='none'; eSec.style.display='';
+    eTab.style.borderBottom='2px solid var(--accent)'; eTab.style.color='var(--text-1)';
+    fTab.style.borderBottom='none'; fTab.style.color='var(--text-3)';
+    if(editor) editor.resize();
+  }
+}
+
+function prepareSubmit(){ if(document.getElementById('upload_type').value==='editor') document.getElementById('hidden-code').value = editor.getValue(); }
+function openModal(id){ const el=document.getElementById(id); el.style.display='flex'; }
+function closeModal(id){ document.getElementById(id).style.display='none'; }
+
+document.addEventListener('DOMContentLoaded', () => {
+  {% for script in scripts %} updateLink({{ script.id }}); {% endfor %}
+});
+</script>
+{% endblock %}

@@ -1,0 +1,164 @@
+{% extends "base.html" %}
+{% block title %}Forensic Hub{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <div class="page-title">Forensic Hub</div>
+        <div class="page-subtitle">{{ 'Digital evidence management and machine-level analysis.' if lang=='en' else 'Gestion des preuves numériques et analyses par machine.' }}</div>
+    </div>
+    <button onclick="openModal('upload-modal')" class="btn btn-primary">
+        <i class="fa-solid fa-upload"></i>
+        {{ 'Import evidence' if lang=='en' else 'Nouvelle importation' }}
+    </button>
+</div>
+
+<div style="display: flex; flex-direction: column; gap: 10px;">
+    {% for tenant in tenants %}
+    <div class="card" style="overflow: hidden;">
+        <div style="padding: 10px 16px; background: var(--surface); border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center;">
+            <div style="display: flex; align-items: center; gap: 8px;">
+                <i class="fa-solid fa-building" style="color: var(--text-3); font-size: 11px;"></i>
+                <span style="font-family: 'Hanken Grotesk', sans-serif; font-weight: 800; font-size: 16px; color: var(--text-1); text-transform: none; letter-spacing: 0.04em;">{{ tenant.name }}</span>
+            </div>
+            <span class="mono" style="font-size: 10px; color: var(--text-3); letter-spacing: 0.08em;">{{ tenant.machines|length }} {{ 'MACHINES' }}</span>
+        </div>
+        <table style="width: 100%; border-collapse: collapse;">
+            <tbody>
+                {% for machine in tenant.machines %}
+                <tr onclick="window.location.href='/forensic/view/{{ machine.uuid }}'"
+                    style="border-bottom: 1px solid var(--border); cursor: pointer; transition: background .1s;"
+                    onmouseover="this.style.background='var(--surface-3)'" onmouseout="this.style.background=''">
+                    <td style="padding: 11px 16px; width: 40%;">
+                        <div style="display: flex; align-items: center; gap: 9px;">
+                            {% if machine.platform == 'win' %}
+                            <i class="fa-brands fa-windows" style="color: #3b82f6; font-size: 13px;"></i>
+                            {% elif machine.platform == 'nix' %}
+                            <i class="fa-brands fa-linux" style="color: var(--warning); font-size: 13px;"></i>
+                            {% else %}
+                            <i class="fa-solid fa-desktop" style="color: var(--text-3); font-size: 13px;"></i>
+                            {% endif %}
+                            <span style="font-weight: 700; font-family: 'Helvetica', monospace; color: var(--text-1); font-size: 12px;">{{ machine.hostname }}</span>
+                        </div>
+                    </td>
+                    <td style="padding: 11px 16px;">
+                        {% if machine.ticket_id %}
+                        <span class="tag"><i class="fa-solid fa-ticket" style="margin-right: 4px;"></i>{{ machine.ticket_id }}</span>
+                        {% else %}
+                        <span style="color: var(--text-3); font-size: 11px;">-</span>
+                        {% endif %}
+                    </td>
+                    <td style="padding: 11px 16px;">
+                        {% if machine.threat_score is not none %}
+                        {% set s = machine.threat_score %}
+                        <div style="display: flex; align-items: center; gap: 8px;">
+                            <div class="score-bar" style="width: 60px;">
+                                <div class="score-fill" style="width: {{ s }}%; background: {{ 'var(--danger)' if s >= 70 else 'var(--warning)' if s >= 30 else 'var(--success)' }};"></div>
+                            </div>
+                            <span class="mono" style="font-size: 11px; color: {{ 'var(--danger)' if s >= 70 else 'var(--warning)' if s >= 30 else 'var(--success)' }};">{{ s }}</span>
+                        </div>
+                        {% endif %}
+                    </td>
+                    <td style="padding: 11px 16px;" class="mono" >
+                        <span style="font-size: 10px; color: var(--text-3);">{{ machine.upload_date.strftime('%Y-%m-%d %H:%M') }}</span>
+                    </td>
+                    <td style="padding: 11px 16px; text-align: right;">
+                        <i class="fa-solid fa-chevron-right" style="color: var(--text-3); font-size: 11px;"></i>
+                    </td>
+                </tr>
+                {% else %}
+                <tr>
+                    <td colspan="5" style="padding: 24px; text-align: center; font-size: 12px; color: var(--text-3);">
+                        {{ 'No machines for this client.' if lang=='en' else 'Aucune machine analysée pour ce client.' }}
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+    <div style="text-align: center; padding: 80px 0; color: var(--text-3);">
+        <i class="fa-solid fa-box-open" style="font-size: 36px; display: block; margin-bottom: 16px; opacity: .3;"></i>
+        <p style="font-size: 13px;">{{ 'No data. Start by importing a TITAN archive.' if lang=='en' else 'Aucune donnée. Commencez par importer une archive TITAN.' }}</p>
+    </div>
+    {% endfor %}
+</div>
+
+<!-- Upload modal -->
+<div id="upload-modal" style="display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.45); z-index: 50; align-items: center; justify-content: center; backdrop-filter: blur(2px);">
+    <div class="modal-box" style="position: relative; overflow: hidden;">
+        <!-- Progress overlay -->
+        <div id="progress-overlay" style="display: none; position: absolute; inset: 0; background: rgba(var(--surface-2-rgb, 255,255,255), 0.92); z-index: 10; flex-direction: column; align-items: center; justify-content: center; gap: 14px;">
+            <div style="width: 240px; height: 3px; background: var(--border); overflow: hidden;">
+                <div id="progress-bar" style="height: 100%; background: var(--accent); width: 0; transition: width .3s;"></div>
+            </div>
+            <p class="mono" style="font-size: 10px; color: var(--accent); letter-spacing: 0.025em; text-transform: none;">{{ 'Decrypting & indexing…' if lang=='en' else 'Déchiffrement & indexation…' }}</p>
+        </div>
+
+        <div class="modal-header">
+            <div style="display: flex; align-items: center; gap: 8px;">
+                <i class="fa-solid fa-lock" style="color: var(--accent); font-size: 13px;"></i>
+                <div class="modal-title">{{ 'Import evidence' if lang=='en' else 'Importer une preuve' }}</div>
+            </div>
+            <button onclick="closeModal('upload-modal')" style="background: none; border: none; color: var(--text-2); cursor: pointer; font-size: 16px; padding: 0;"><i class="fa-solid fa-xmark"></i></button>
+        </div>
+
+        <form id="upload-form" class="modal-body" style="display: flex; flex-direction: column; gap: 14px;">
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
+                <div class="form-group">
+                    <label class="form-label">Tenant / Client</label>
+                    <input type="text" name="tenant" list="tenants-list" class="form-input" placeholder="CORP_A" required>
+                    <datalist id="tenants-list">
+                        {% for t in tenants %}<option value="{{ t.name }}">{% endfor %}
+                    </datalist>
+                </div>
+                <div class="form-group">
+                    <label class="form-label">Ticket ID {{ '(optional)' if lang=='en' else '(optionnel)' }}</label>
+                    <input type="text" name="ticket" class="form-input" placeholder="INC-1234">
+                </div>
+            </div>
+
+            <div class="form-group">
+                <label class="form-label">{{ 'TITAN archive (.zip)' }}</label>
+                <input type="file" name="file" accept=".zip" required
+                    style="display: block; width: 100%; font-size: 11.5px; color: var(--text-2); padding: 10px; background: var(--bg); border: 1px dashed var(--border); border-radius: 2px; cursor: pointer;">
+            </div>
+
+            <div class="form-group">
+                <label class="form-label">{{ 'Access - Who can view?' if lang=='en' else 'Accès - Qui peut voir ?' }}</label>
+                <select name="users" multiple class="form-input" style="height: 80px;">
+                    {% for u in users %}
+                    <option value="{{ u.id }}">{{ u.username }} ({{ u.role }})</option>
+                    {% endfor %}
+                </select>
+                <div class="form-hint">{{ 'Hold Ctrl to select multiple. Admins always have access.' if lang=='en' else 'Maintenez Ctrl pour sélectionner plusieurs. Les admins ont accès par défaut.' }}</div>
+            </div>
+
+            <button type="submit" class="btn btn-primary btn-block" style="padding: 12px;">
+                <i class="fa-solid fa-lock"></i>
+                {{ 'Upload & Secure' if lang=='en' else 'Uploader & Sécuriser' }}
+            </button>
+        </form>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+document.getElementById('upload-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const formData = new FormData(e.target);
+    document.getElementById('progress-overlay').style.display = 'flex';
+    const bar = document.getElementById('progress-bar');
+    let w = 0;
+    const iv = setInterval(() => { if (w < 90) { w += 4; bar.style.width = w + '%'; } }, 200);
+    try {
+        const r = await fetch('/api/upload_evidence', { method: 'POST', body: formData });
+        clearInterval(iv); bar.style.width = '100%';
+        const d = await r.json();
+        if (d.ok) { window.location.href = '/forensic/' + d.uuid; }
+        else { alert('{{ "Error:" if lang=="en" else "Erreur :" }} ' + (d.error || 'Erreur inconnue')); document.getElementById('progress-overlay').style.display = 'none'; }
+    } catch(err) { alert('{{ "Upload error" if lang=="en" else "Erreur upload" }}'); document.getElementById('progress-overlay').style.display = 'none'; }
+});
+</script>
+{% endblock %}

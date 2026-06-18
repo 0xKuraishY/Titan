@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="{{ lang or 'fr' }}" data-theme="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>TITAN - {{ 'Initial setup' if lang=='en' else 'Configuration initiale' }}</title>
+    <link rel="icon" type="image/png" href="{{ url_for('static', filename='img/logo.png') }}">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@300;400;500;600;700&family=Hanken+Grotesk:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+    <style>
+        [data-theme="light"] { --bg:#eeece6;--surface:#ffffff;--border:#d6d3cb;--border-strong:#b8b5ae;--accent:#c44a0a;--accent-dim:rgba(196,74,10,0.08);--text-1:#0e0d0b;--text-2:#4a4845;--text-3:#928f8a;--success:#1d7a40;--danger:#b82020; }
+        [data-theme="dark"] { --bg:#0c0c0c;--surface:#141414;--border:#272727;--border-strong:#363636;--accent:#e05820;--accent-dim:rgba(224,88,32,0.1);--text-1:#f0ede8;--text-2:#8a8782;--text-3:#4e4c49;--success:#28a84e;--danger:#d93c3c; }
+        *{box-sizing:border-box;margin:0;padding:0;}
+        body{font-family:'Helvetica',sans-serif;background:var(--bg);color:var(--text-1);min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px;}
+        .setup-card{width:100%;max-width:460px;background:var(--surface);border:1px solid var(--border);border-radius:3px;overflow:hidden;}
+        .setup-header{padding:20px 24px;border-bottom:1px solid var(--border);background:var(--bg);display:flex;align-items:center;gap:12px;}
+        .setup-logo{width:28px;height:28px;object-fit:contain;}
+        .setup-title{font-family:'Hanken Grotesk',sans-serif;font-size:22px;font-weight:900;color:var(--text-1);letter-spacing:0.06em;text-transform: none;}
+        .setup-sub{font-family:'Helvetica',monospace;font-size:9px;color:var(--accent);letter-spacing: 0.03em;text-transform: none;}
+        .setup-body{padding:24px;display:flex;flex-direction:column;gap:16px;}
+        .setup-intro{font-size:12.5px;color:var(--text-2);line-height:1.6;padding:12px 14px;background:var(--accent-dim);border:1px solid rgba(196,74,10,0.2);border-radius:2px;}
+        .form-group{display:flex;flex-direction:column;gap:5px;}
+        .form-label{font-family:'Helvetica',monospace;font-size:9px;font-weight:600;color:var(--text-3);text-transform: none;letter-spacing: 0.03em;}
+        .form-input{width:100%;background:var(--bg);border:1px solid var(--border);border-radius:2px;padding:9px 12px;font-size:12.5px;font-family:'Helvetica',sans-serif;color:var(--text-1);outline:none;transition:border-color .12s;}
+        .form-input:focus{border-color:var(--accent);}
+        .btn-setup{width:100%;padding:11px;background:var(--accent);color:white;border:none;border-radius:2px;font-size:13px;font-weight:700;font-family:'Hanken Grotesk',sans-serif;letter-spacing:0.1em;text-transform: none;cursor:pointer;transition:background .12s;}
+        .btn-setup:hover{background:var(--accent-hover,#a83c08);}
+        .qr-section{text-align:center;padding:16px;background:var(--bg);border:1px solid var(--border);border-radius:2px;}
+        .qr-section img{max-width:160px;margin:0 auto 10px;display:block;}
+        .totp-secret{font-family:'Helvetica',monospace;font-size:11px;color:var(--accent);word-break:break-all;background:var(--accent-dim);border:1px solid rgba(196,74,10,0.2);padding:6px 10px;border-radius:2px;}
+    </style>
+</head>
+<body>
+<div class="setup-card">
+    <div class="setup-header">
+        <img src="{{ url_for('static', filename='img/logo_2.png') }}" alt="TITAN" class="setup-logo">
+        <div>
+            <div class="setup-title">TITAN</div>
+            <div class="setup-sub">{{ 'Initial setup' if lang=='en' else 'Configuration initiale' }}</div>
+        </div>
+    </div>
+    <div class="setup-body">
+        <div class="setup-intro">
+            <i class="fa-solid fa-shield-halved" style="color:var(--accent);margin-right:6px;"></i>
+            {{ 'Create the first administrator account to start using TITAN.' if lang=='en' else 'Créez le premier compte administrateur pour commencer à utiliser TITAN.' }}
+        </div>
+        <form method="POST" action="/setup">
+            <div style="display:flex;flex-direction:column;gap:14px;">
+                <div class="form-group">
+                    <label class="form-label">{{ 'Username' if lang=='en' else 'Identifiant' }}</label>
+                    <input type="text" name="username" class="form-input" placeholder="admin" required autofocus>
+                </div>
+                <div class="form-group">
+                    <label class="form-label">{{ 'Password' if lang=='en' else 'Mot de passe' }}</label>
+                    <input type="password" name="password" class="form-input" placeholder="••••••••" required>
+                </div>
+                <div class="form-group">
+                    <label class="form-label">{{ 'Confirm password' if lang=='en' else 'Confirmer le mot de passe' }}</label>
+                    <input type="password" name="confirm" class="form-input" placeholder="••••••••" required>
+                </div>
+                {% if totp_secret %}
+                <div class="qr-section">
+                    <div style="font-family:'Helvetica',monospace;font-size:10px;color:var(--text-3);margin-bottom:10px;text-transform: none;letter-spacing:0.1em;">{{ '2FA - Scan with your authenticator' if lang=='en' else '2FA - Scannez avec votre authentificateur' }}</div>
+                    {% if qr_code_url %}<img src="{{ qr_code_url }}" alt="QR Code">{% endif %}
+                    <div class="totp-secret">{{ totp_secret }}</div>
+                </div>
+                <div class="form-group">
+                    <label class="form-label">{{ 'Verification code' if lang=='en' else 'Code de vérification' }}</label>
+                    <input type="text" name="totp" maxlength="6" class="form-input" style="font-family:'Helvetica',monospace;font-size:18px;letter-spacing:0.3em;text-align:center;" placeholder="000000" inputmode="numeric">
+                </div>
+                {% endif %}
+                <button type="submit" class="btn-setup">
+                    <i class="fa-solid fa-check"></i> {{ 'Create account' if lang=='en' else 'Créer le compte' }}
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
+<script>
+(function(){const s=localStorage.getItem('titan-theme')||'light';document.documentElement.setAttribute('data-theme',s);})();
+</script>
+</body>
+</html>

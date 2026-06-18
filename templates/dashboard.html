@@ -1,0 +1,289 @@
+{% extends "base.html" %}
+{% block title %}Dashboard{% endblock %}
+
+{% block content %}
+<div class="fade-up">
+    <!-- Page header -->
+    <div class="page-header">
+        <div>
+            <div class="page-title">
+                Dashboard
+                <span style="font-size: 16px; font-weight: 500; color: var(--text-3); font-family: 'Helvetica', sans-serif; margin-left: 10px;">{{ user.username }}</span>
+            </div>
+            <div class="page-subtitle">
+                {{ 'System operational - last login' if lang=='en' else 'Système opérationnel - dernière connexion' }}
+                {{ user.last_login.strftime('%d/%m/%Y %H:%M') if user.last_login else 'N/A' }}
+            </div>
+        </div>
+        <a href="{{ url_for('forensic_hub') }}" class="btn btn-primary">
+            <i class="fa-solid fa-plus"></i>
+            {{ 'New Analysis' if lang=='en' else 'Nouvelle analyse' }}
+        </a>
+    </div>
+
+    <!-- KPI Row 1 -->
+    <div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 12px;" class="fade-up fade-up-1">
+
+        <div class="stat-card clickable" onclick="window.location.href='{{ url_for('forensic_hub') }}'">
+            <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px;">
+                <div class="stat-icon" style="background: var(--accent-dim); border-color: rgba(196,74,10,0.2); color: var(--accent);">
+                    <i class="fa-solid fa-computer"></i>
+                </div>
+                {% if critical_count > 0 %}
+                <span class="badge badge-critical">{{ critical_count }} CRIT</span>
+                {% endif %}
+            </div>
+            <div class="stat-value">{{ nb_machines }}</div>
+            <div class="stat-label">{{ 'Machines' }}</div>
+        </div>
+
+        <div class="stat-card clickable" onclick="window.location.href='{{ url_for('forensic_hub') }}'">
+            <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px;">
+                <div class="stat-icon" style="background: rgba(100,80,200,0.08); border-color: rgba(100,80,200,0.2); color: #7c5cbf;">
+                    <i class="fa-solid fa-building"></i>
+                </div>
+            </div>
+            <div class="stat-value">{{ nb_tenants }}</div>
+            <div class="stat-label">Tenants</div>
+        </div>
+
+        <div class="stat-card clickable" onclick="window.location.href='{{ url_for('yara_page') }}'">
+            <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px;">
+                <div class="stat-icon" style="background: var(--danger-dim); border-color: rgba(184,32,32,0.2); color: var(--danger);">
+                    <i class="fa-solid fa-triangle-exclamation"></i>
+                </div>
+            </div>
+            <div class="stat-value">{{ nb_yara }}</div>
+            <div class="stat-label">YARA Hits</div>
+        </div>
+
+        <div class="stat-card">
+            <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px;">
+                <div class="stat-icon" style="background: var(--success-dim); border-color: rgba(29,122,64,0.2); color: var(--success);">
+                    <i class="fa-solid fa-shield-halved"></i>
+                </div>
+                <span style="font-family: 'Helvetica', monospace; font-size: 9px; font-weight: 600; padding: 2px 6px; background: var(--success-dim); color: var(--success); border: 1px solid rgba(29,122,64,0.2); border-radius: 1px; letter-spacing: 0.06em;">ONLINE</span>
+            </div>
+            <div class="stat-value">{{ nb_iocs }}</div>
+            <div class="stat-label">IOCs {{ 'active' if lang=='en' else 'actifs' }}</div>
+        </div>
+    </div>
+
+    <!-- KPI Row 2 -->
+    <div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 20px;" class="fade-up fade-up-2">
+
+        <div class="stat-card clickable" onclick="window.location.href='{{ url_for('yara_page') }}'">
+            <div style="display: flex; align-items: center; gap: 6px; margin-bottom: 10px;">
+                <i class="fa-solid fa-code" style="color: var(--text-3); font-size: 11px;"></i>
+                <span class="section-label" style="margin-bottom: 0;">YARA</span>
+            </div>
+            <div class="stat-value" style="font-size: 28px;">{{ nb_rules }}</div>
+            <div class="stat-label">{{ 'Rules' if lang=='en' else 'Règles' }}</div>
+        </div>
+
+        <div class="stat-card clickable" onclick="window.location.href='{{ url_for('hunt_page') }}'">
+            <div style="display: flex; align-items: center; gap: 6px; margin-bottom: 10px;">
+                <i class="fa-solid fa-crosshairs" style="color: var(--text-3); font-size: 11px;"></i>
+                <span class="section-label" style="margin-bottom: 0;">Hunt</span>
+            </div>
+            <div class="stat-value" style="font-size: 28px;">{{ nb_hunt }}</div>
+            <div class="stat-label">{{ 'Queries' }}</div>
+        </div>
+
+        <div class="stat-card clickable" onclick="window.location.href='{{ url_for('canary_page') }}'">
+            <div style="display: flex; align-items: center; gap: 6px; margin-bottom: 10px;">
+                <i class="fa-solid fa-bell" style="color: {{ 'var(--danger)' if nb_canary > 0 else 'var(--text-3)' }}; font-size: 11px;"></i>
+                <span class="section-label" style="margin-bottom: 0;">Canary</span>
+            </div>
+            <div class="stat-value" style="font-size: 28px; {{ 'color: var(--danger);' if nb_canary > 0 else '' }}">{{ nb_canary }}</div>
+            <div class="stat-label">{{ 'Triggered' if lang=='en' else 'Déclenchés' }}</div>
+        </div>
+
+        {% if current_user.role == 'admin' %}
+        <div class="stat-card clickable" onclick="window.location.href='{{ url_for('feeds_page') }}'">
+            <div style="display: flex; align-items: center; gap: 6px; margin-bottom: 10px;">
+                <i class="fa-solid fa-rss" style="color: var(--text-3); font-size: 11px;"></i>
+                <span class="section-label" style="margin-bottom: 0;">Feeds</span>
+            </div>
+            <div class="stat-value" style="font-size: 28px;">{{ nb_feeds }}</div>
+            <div class="stat-label">{{ 'Active' if lang=='en' else 'Actifs' }}</div>
+        </div>
+        {% else %}
+        <div class="stat-card">
+            <div style="display: flex; align-items: center; gap: 6px; margin-bottom: 10px;">
+                <i class="fa-solid fa-chart-bar" style="color: var(--text-3); font-size: 11px;"></i>
+                <span class="section-label" style="margin-bottom: 0;">Severity</span>
+            </div>
+            <div style="display: flex; gap: 4px; margin: 6px 0;">
+                <div style="flex: 1; background: var(--danger-dim); border: 1px solid rgba(184,32,32,0.2); height: 26px; display: flex; align-items: center; justify-content: center;">
+                    <span style="font-family: 'Hanken Grotesk', sans-serif; font-size: 16px; font-weight: 700; color: var(--danger);">{{ critical_count }}</span>
+                </div>
+                <div style="flex: 1; background: var(--warning-dim); border: 1px solid rgba(154,98,0,0.2); height: 26px; display: flex; align-items: center; justify-content: center;">
+                    <span style="font-family: 'Hanken Grotesk', sans-serif; font-size: 16px; font-weight: 700; color: var(--warning);">{{ medium_count }}</span>
+                </div>
+                <div style="flex: 1; background: var(--success-dim); border: 1px solid rgba(29,122,64,0.2); height: 26px; display: flex; align-items: center; justify-content: center;">
+                    <span style="font-family: 'Hanken Grotesk', sans-serif; font-size: 16px; font-weight: 700; color: var(--success);">{{ low_count }}</span>
+                </div>
+            </div>
+            <div class="stat-label">C / M / L</div>
+        </div>
+        {% endif %}
+    </div>
+
+    <!-- Main grid -->
+    <div style="display: grid; grid-template-columns: 1fr 320px; gap: 16px;" class="fade-up fade-up-3">
+
+        <!-- Recent analyses -->
+        <div class="card">
+            <div class="card-header">
+                <div class="card-title">
+                    <i class="fa-solid fa-clock-rotate-left" style="font-size: 12px; margin-right: 8px; color: var(--text-3);"></i>
+                    {{ 'Recent Analyses' if lang=='en' else 'Analyses récentes' }}
+                </div>
+                <a href="{{ url_for('forensic_hub') }}" style="font-size: 11px; color: var(--accent); font-weight: 600; font-family: 'Helvetica', monospace; text-transform: none; letter-spacing: 0.06em;">
+                    {{ 'All' if lang=='en' else 'Tout voir' }} →
+                </a>
+            </div>
+            {% if recent_machines %}
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th>{{ 'Host' if lang=='en' else 'Hôte' }}</th>
+                        <th>Tenant</th>
+                        <th>{{ 'Platform' if lang=='en' else 'Plateforme' }}</th>
+                        <th>Score</th>
+                        <th>Date</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for m in recent_machines %}
+                    <tr style="cursor: pointer;" onclick="window.location.href='{{ url_for('forensic_view', machine_uuid=m.uuid) }}'">
+                        <td>
+                            <div style="font-weight: 600; color: var(--text-1); font-family: 'Helvetica', monospace; font-size: 12px;">{{ m.hostname }}</div>
+                            {% if m.ticket_id %}<div style="font-size: 10px; color: var(--text-3);">{{ m.ticket_id }}</div>{% endif %}
+                        </td>
+                        <td style="color: var(--text-2); font-size: 12px;">{{ m.tenant.name if m.tenant else 'N/A' }}</td>
+                        <td>
+                            {% if m.platform == 'win' %}
+                            <i class="fa-brands fa-windows" style="color: #3b82f6;"></i>
+                            {% elif m.platform == 'nix' %}
+                            <i class="fa-brands fa-linux" style="color: var(--warning);"></i>
+                            {% else %}
+                            <i class="fa-solid fa-question" style="color: var(--text-3);"></i>
+                            {% endif %}
+                        </td>
+                        <td>
+                            {% set s = m.threat_score or 0 %}
+                            <div style="display: flex; align-items: center; gap: 8px;">
+                                <div class="score-bar" style="width: 52px;">
+                                    <div class="score-fill" style="width: {{ s }}%; background: {{ 'var(--danger)' if s >= 70 else 'var(--warning)' if s >= 30 else 'var(--success)' }};"></div>
+                                </div>
+                                <span class="mono" style="font-size: 11px; color: {{ 'var(--danger)' if s >= 70 else 'var(--warning)' if s >= 30 else 'var(--success)' }};">{{ s }}</span>
+                            </div>
+                        </td>
+                        <td class="mono" style="color: var(--text-3); font-size: 10px;">{{ m.upload_date.strftime('%d/%m %H:%M') if m.upload_date else 'N/A' }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+            {% else %}
+            <div class="empty-state">
+                <i class="fa-solid fa-inbox empty-state-icon"></i>
+                <div class="empty-state-text">{{ 'No analyses yet. Import an archive to start.' if lang=='en' else 'Aucune analyse. Importez une archive pour commencer.' }}</div>
+            </div>
+            {% endif %}
+        </div>
+
+        <!-- Right column -->
+        <div style="display: flex; flex-direction: column; gap: 14px;">
+
+            <!-- Threat distribution -->
+            <div class="card">
+                <div class="card-header">
+                    <div class="card-title">{{ 'Threat Distribution' if lang=='en' else 'Distribution' }}</div>
+                </div>
+                <div style="padding: 14px; display: flex; flex-direction: column; gap: 10px;">
+                    <div>
+                        <div style="display: flex; justify-content: space-between; margin-bottom: 5px;">
+                            <span style="font-size: 11px; color: var(--danger); font-weight: 600; font-family: 'Helvetica', monospace; text-transform: none; font-size: 10px; letter-spacing: 0.06em;">Critical</span>
+                            <span class="mono" style="font-size: 11px; color: var(--text-2);">{{ critical_count }}</span>
+                        </div>
+                        <div class="score-bar">
+                            <div class="score-fill" style="width: {{ (critical_count / (nb_machines or 1) * 100)|int }}%; background: var(--danger);"></div>
+                        </div>
+                    </div>
+                    <div>
+                        <div style="display: flex; justify-content: space-between; margin-bottom: 5px;">
+                            <span style="font-size: 10px; color: var(--warning); font-weight: 600; font-family: 'Helvetica', monospace; text-transform: none; letter-spacing: 0.06em;">Medium</span>
+                            <span class="mono" style="font-size: 11px; color: var(--text-2);">{{ medium_count }}</span>
+                        </div>
+                        <div class="score-bar">
+                            <div class="score-fill" style="width: {{ (medium_count / (nb_machines or 1) * 100)|int }}%; background: var(--warning);"></div>
+                        </div>
+                    </div>
+                    <div>
+                        <div style="display: flex; justify-content: space-between; margin-bottom: 5px;">
+                            <span style="font-size: 10px; color: var(--success); font-weight: 600; font-family: 'Helvetica', monospace; text-transform: none; letter-spacing: 0.06em;">Low</span>
+                            <span class="mono" style="font-size: 11px; color: var(--text-2);">{{ low_count }}</span>
+                        </div>
+                        <div class="score-bar">
+                            <div class="score-fill" style="width: {{ (low_count / (nb_machines or 1) * 100)|int }}%; background: var(--success);"></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Recent YARA hits -->
+            <div class="card" style="flex: 1;">
+                <div class="card-header">
+                    <div class="card-title">
+                        <i class="fa-solid fa-code" style="font-size: 11px; margin-right: 7px; color: var(--text-3);"></i>
+                        YARA Hits
+                    </div>
+                </div>
+                {% if recent_yara_hits %}
+                <div style="padding: 8px 0;">
+                    {% for hit in recent_yara_hits[:6] %}
+                    <div style="padding: 8px 16px; border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; gap: 8px;">
+                        <div style="min-width: 0;">
+                            <div class="mono" style="font-size: 11px; color: var(--text-1); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">{{ hit.rule_name }}</div>
+                            <div style="font-size: 10px; color: var(--text-3);">{{ hit.hostname }}</div>
+                        </div>
+                        <span class="badge {{ 'badge-critical' if hit.severity == 'critical' else 'badge-high' if hit.severity == 'high' else 'badge-medium' if hit.severity == 'medium' else 'badge-low' }}">{{ hit.severity }}</span>
+                    </div>
+                    {% endfor %}
+                </div>
+                {% else %}
+                <div class="empty-state" style="padding: 30px;">
+                    <i class="fa-solid fa-shield-halved empty-state-icon" style="font-size: 24px;"></i>
+                    <div class="empty-state-text" style="font-size: 12px;">{{ 'No YARA hits' if lang=='en' else 'Aucun hit YARA' }}</div>
+                </div>
+                {% endif %}
+            </div>
+
+            <!-- Quick links -->
+            <div class="card">
+                <div class="card-header">
+                    <div class="card-title">{{ 'Quick Access' if lang=='en' else 'Accès rapide' }}</div>
+                </div>
+                <div style="padding: 10px;">
+                    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 6px;">
+                        <a href="{{ url_for('forensic_hub') }}" class="btn btn-ghost btn-sm" style="justify-content: flex-start;">
+                            <i class="fa-solid fa-microscope"></i> Forensic
+                        </a>
+                        <a href="{{ url_for('yara_page') }}" class="btn btn-ghost btn-sm" style="justify-content: flex-start;">
+                            <i class="fa-solid fa-code"></i> YARA
+                        </a>
+                        <a href="{{ url_for('hunt_page') }}" class="btn btn-ghost btn-sm" style="justify-content: flex-start;">
+                            <i class="fa-solid fa-crosshairs"></i> Hunt
+                        </a>
+                        <a href="{{ url_for('canary_page') }}" class="btn btn-ghost btn-sm" style="justify-content: flex-start;">
+                            <i class="fa-solid fa-bell"></i> Canary
+                        </a>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

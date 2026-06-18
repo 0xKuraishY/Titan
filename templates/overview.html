@@ -1,0 +1,179 @@
+{% extends "base.html" %}
+{% block title %}Multi-Tenant Overview{% endblock %}
+
+{% block content %}
+<!-- page-content removed -->
+
+  <div style="display:flex;justify-content:space-between;align-items:flex-end;margin-bottom:28px;">
+    <div>
+      <h2 style="font-size:22px;font-weight:700;color:var(--text-1);margin-bottom:4px;">Overview Global</h2>
+      <p style="font-size:13px;color:var(--text-2);">Vue consolidée de tous les tenants et cas actifs.</p>
+    </div>
+    <div style="display:flex;align-items:center;gap:12px;">
+      <span id="last-update" style="font-size:11px;color:var(--text-3);font-family:'Helvetica',monospace;"></span>
+      <button onclick="load()" class="btn btn-ghost" style="display:flex;align-items:center;gap:8px;font-size:12px;">
+        <i class="fa-solid fa-rotate"></i> Rafraîchir
+      </button>
+    </div>
+  </div>
+
+  <!-- Stats globales -->
+  <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin-bottom:28px;">
+    <div class="stat-card">
+      <div style="display:flex;align-items:center;gap:10px;margin-bottom:12px;">
+        <div style="width:36px;height:36px;border-radius:2px;background:var(--accent-dim);display:flex;align-items:center;justify-content:center;">
+          <i class="fa-solid fa-building" style="color:var(--accent);font-size:14px;"></i>
+        </div>
+        <span class="stat-label">Tenants</span>
+      </div>
+      <div class="stat-value" id="gs-tenants">-</div>
+    </div>
+    <div class="stat-card">
+      <div style="display:flex;align-items:center;gap:10px;margin-bottom:12px;">
+        <div style="width:36px;height:36px;border-radius:2px;background:rgba(168,85,247,0.1);display:flex;align-items:center;justify-content:center;">
+          <i class="fa-solid fa-computer" style="color:#c084fc;font-size:14px;"></i>
+        </div>
+        <span class="stat-label">Machines</span>
+      </div>
+      <div class="stat-value" id="gs-machines">-</div>
+    </div>
+    <div class="stat-card">
+      <div style="display:flex;align-items:center;gap:10px;margin-bottom:12px;">
+        <div style="width:36px;height:36px;border-radius:2px;background:rgba(239,68,68,0.1);display:flex;align-items:center;justify-content:center;">
+          <i class="fa-solid fa-triangle-exclamation" style="color:var(--danger);font-size:14px;"></i>
+        </div>
+        <span class="stat-label">Critiques</span>
+      </div>
+      <div class="stat-value" id="gs-critical" style="color:var(--danger);">-</div>
+    </div>
+    <div class="stat-card">
+      <div style="display:flex;align-items:center;gap:10px;margin-bottom:12px;">
+        <div style="width:36px;height:36px;border-radius:2px;background:rgba(245,158,11,0.1);display:flex;align-items:center;justify-content:center;">
+          <i class="fa-solid fa-chart-line" style="color:var(--warning);font-size:14px;"></i>
+        </div>
+        <span class="stat-label">Score moyen</span>
+      </div>
+      <div class="stat-value" id="gs-avg">-</div>
+    </div>
+  </div>
+
+  <!-- Alertes urgentes -->
+  <div id="urgent-section" style="display:none;margin-bottom:24px;">
+    <div style="display:flex;align-items:center;gap:10px;margin-bottom:14px;">
+      <span style="width:10px;height:10px;border-radius:50%;background:var(--danger);"></span>
+      <span style="font-size:11px;font-weight:700;color:var(--danger);text-transform: none;letter-spacing:.1em;">Tenants urgents - Score ≥ 70</span>
+    </div>
+    <div id="urgent-list" style="display:flex;gap:12px;flex-wrap:wrap;"></div>
+  </div>
+
+  <!-- Grille tenants -->
+  <div style="font-size:11px;font-weight:700;color:var(--text-3);text-transform: none;letter-spacing:.1em;margin-bottom:14px;">Tous les tenants</div>
+  <div id="tenant-grid" style="display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-bottom:28px;"></div>
+
+  <!-- Chart -->
+  <div class="card" style="padding:24px;">
+    <div style="display:flex;align-items:center;gap:8px;margin-bottom:20px;">
+      <i class="fa-solid fa-chart-bar" style="color:var(--accent);"></i>
+      <span style="font-weight:700;font-size:14px;color:var(--text-1);">Score moyen par tenant</span>
+    </div>
+    <canvas id="scores-chart" height="70"></canvas>
+  </div>
+
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.0/chart.umd.min.js"></script>
+<script>
+let chart = null;
+
+function scoreColor(s){ return s>=70?'#ef4444':s>=40?'#f59e0b':'#22c55e'; }
+
+async function load(){
+  document.getElementById('last-update').textContent = 'Mis à jour ' + new Date().toLocaleTimeString('fr');
+  try {
+    const r = await fetch('/api/overview/stats');
+    const d = await r.json();
+    if(!d.ok) return;
+    const tenants = d.tenants;
+
+    const totalM   = tenants.reduce((s,t) => s + t.machines, 0);
+    const totalC   = tenants.reduce((s,t) => s + t.critical, 0);
+    const avgScore = tenants.length ? Math.round(tenants.reduce((s,t) => s + t.avg_score, 0) / tenants.length) : 0;
+    document.getElementById('gs-tenants').textContent  = tenants.length;
+    document.getElementById('gs-machines').textContent = totalM;
+    document.getElementById('gs-critical').textContent = totalC;
+    document.getElementById('gs-avg').textContent      = avgScore;
+
+    const urgent = tenants.filter(t => t.urgent);
+    const us = document.getElementById('urgent-section');
+    us.style.display = urgent.length ? '' : 'none';
+    document.getElementById('urgent-list').innerHTML = urgent.map(t => `
+      <div onclick="location.href='/forensic'" style="background:rgba(239,68,68,0.08);border:1px solid rgba(239,68,68,0.3);border-radius:3px;padding:16px;min-width:180px;cursor:pointer;transition:border-color .15s;"
+        onmouseover="this.style.borderColor='rgba(239,68,68,.6)'" onmouseout="this.style.borderColor='rgba(239,68,68,.3)'">
+        <div style="font-weight:700;color:var(--text-1);margin-bottom:6px;">${t.name}</div>
+        <div style="font-family:'Helvetica',monospace;font-weight:700;color:var(--danger);font-size:28px;margin-bottom:6px;">${t.avg_score}</div>
+        <div style="font-size:11px;color:var(--text-2);">${t.machines} machine(s) · ${t.critical} critique(s)</div>
+      </div>`).join('');
+
+    document.getElementById('tenant-grid').innerHTML = tenants.map(t => {
+      const col = scoreColor(t.avg_score);
+      const last = t.last_activity ? new Date(t.last_activity).toLocaleDateString('fr') : 'N/A';
+      return `<div onclick="location.href='/forensic'" style="background:var(--surface-2);border:1px solid ${t.urgent?'rgba(239,68,68,0.3)':'var(--border)'};border-radius:3px;padding:20px;cursor:pointer;transition:border-color .15s;"
+        onmouseover="this.style.borderColor='var(--border-strong)'" onmouseout="this.style.borderColor='${t.urgent?'rgba(239,68,68,0.3)':'var(--border)'}'">
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:16px;">
+          <div>
+            <div style="font-weight:700;color:var(--text-1);margin-bottom:3px;">${t.name}</div>
+            <div style="font-size:10px;color:var(--text-3);font-family:'Helvetica',monospace;">Dernière activité: ${last}</div>
+          </div>
+          ${t.urgent?'<span style="font-size:10px;font-weight:700;padding:2px 8px;border-radius:4px;background:rgba(239,68,68,0.12);border:1px solid rgba(239,68,68,0.3);color:#f87171;font-family:'Helvetica',monospace;">URGENT</span>':''}
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;margin-bottom:14px;text-align:center;">
+          <div style="background:var(--surface-3);border:1px solid var(--border);border-radius:2px;padding:8px;">
+            <div style="font-family:'Helvetica',monospace;font-weight:700;color:var(--accent);font-size:18px;">${t.machines}</div>
+            <div style="font-size:9px;color:var(--text-3);text-transform: none;margin-top:2px;">Machines</div>
+          </div>
+          <div style="background:var(--surface-3);border:1px solid var(--border);border-radius:2px;padding:8px;">
+            <div style="font-family:'Helvetica',monospace;font-weight:700;color:${col};font-size:18px;">${t.avg_score}</div>
+            <div style="font-size:9px;color:var(--text-3);text-transform: none;margin-top:2px;">Score</div>
+          </div>
+          <div style="background:var(--surface-3);border:1px solid var(--border);border-radius:2px;padding:8px;">
+            <div style="font-family:'Helvetica',monospace;font-weight:700;color:var(--danger);font-size:18px;">${t.critical}</div>
+            <div style="font-size:9px;color:var(--text-3);text-transform: none;margin-top:2px;">Critiques</div>
+          </div>
+        </div>
+        <div style="height:4px;background:var(--border);border-radius:2px;overflow:hidden;">
+          <div style="height:100%;border-radius:2px;background:${col};width:${t.avg_score}%;transition:width .7s;"></div>
+        </div>
+      </div>`;
+    }).join('');
+
+    if(chart) chart.destroy();
+    const ctx = document.getElementById('scores-chart').getContext('2d');
+    chart = new Chart(ctx, {
+      type: 'bar',
+      data: {
+        labels: tenants.map(t => t.name),
+        datasets: [{
+          label: 'Score moyen',
+          data: tenants.map(t => t.avg_score),
+          backgroundColor: tenants.map(t => scoreColor(t.avg_score) + 'bb'),
+          borderRadius: 6, borderSkipped: false,
+        }]
+      },
+      options: {
+        responsive: true,
+        plugins: { legend: { display: false } },
+        scales: {
+          y: { min:0, max:100, grid:{ color:'rgba(30,45,69,.6)' }, ticks:{ color:'#4d607a', font:{ family:'Helvetica', size:10 } } },
+          x: { grid:{ display:false }, ticks:{ color:'#8b9ab5', font:{ family:'Outfit', size:12 } } }
+        }
+      }
+    });
+  } catch(e){ console.error(e); }
+}
+
+load();
+setInterval(load, 60000);
+</script>
+{% endblock %}

@@ -1,0 +1,1024 @@
+{% extends "base.html" %}
+{% block title %}{{ machine.hostname }} - Forensic{% endblock %}
+
+{% block content %}
+{# ── Override page-content to be full-height flex ── #}
+<style>
+  .page-content { padding: 0 !important; overflow: hidden !important; display: flex; flex-direction: column; }
+
+  /* ── Machine info bar (sub-topbar) ── */
+  #machine-bar {
+    background: var(--surface); border-bottom: 1px solid var(--border);
+    padding: 0 20px; height: 44px; display: flex; align-items: center;
+    gap: 10px; flex-shrink: 0;
+  }
+  #machine-bar .mbar-hostname {
+    font-family: 'Hanken Grotesk', sans-serif; font-weight: 700;
+    font-size: 16px; color: var(--text-1);
+  }
+  #machine-bar .sep { width: 1px; height: 18px; background: var(--border); flex-shrink: 0; }
+
+  /* ── Nav tabs ── */
+  #viewer-nav {
+    background: var(--surface); border-bottom: 1px solid var(--border);
+    display: flex; flex-shrink: 0; overflow-x: auto;
+  }
+  #viewer-nav::-webkit-scrollbar { height: 3px; }
+  #viewer-nav::-webkit-scrollbar-thumb { background: var(--border-strong); }
+  #viewer-nav button {
+    background: none; border: none; color: var(--text-3);
+    padding: 10px 14px; cursor: pointer;
+    font-family: 'Helvetica', sans-serif; font-size: 12px; font-weight: 500;
+    border-bottom: 2px solid transparent; white-space: nowrap; transition: .15s;
+  }
+  #viewer-nav button:hover { color: var(--text-1); background: var(--surface-3); }
+  #viewer-nav button.active { color: var(--accent); border-bottom-color: var(--accent); font-weight: 600; }
+
+  /* ── Main flex area ── */
+  #viewer-main { flex: 1; display: flex; overflow: hidden; }
+
+  /* ── Machine sidebar ── */
+  #viewer-sidebar {
+    width: 220px; background: var(--surface); border-right: 1px solid var(--border);
+    display: flex; flex-direction: column; flex-shrink: 0; overflow-y: auto;
+  }
+  #viewer-sidebar::-webkit-scrollbar { width: 4px; }
+  #viewer-sidebar::-webkit-scrollbar-thumb { background: var(--border-strong); }
+  .vsb-section { padding: 12px 14px; border-bottom: 1px solid var(--border); }
+  .vsb-section h4 {
+    font-family: 'Helvetica', monospace; font-size: 9px; font-weight: 600;
+    color: var(--text-3); text-transform: none; letter-spacing: .12em; margin-bottom: 8px;
+  }
+  .score-num {
+    font-family: 'Hanken Grotesk', sans-serif; font-size: 30px; font-weight: 700; line-height: 1;
+  }
+  .score-num.crit { color: var(--danger); }
+  .score-num.high { color: var(--warning); }
+  .score-num.ok   { color: var(--success); }
+  .score-bar { height: 4px; background: var(--surface-3); border-radius: 2px; overflow: hidden; margin-top: 6px; }
+  .score-fill { height: 100%; border-radius: 2px; transition: .5s; }
+  .stat-row { display: flex; justify-content: space-between; align-items: center; font-size: 11px; margin-bottom: 3px; }
+  .stat-row .label { color: var(--text-3); }
+
+  /* ── Content views ── */
+  #viewer-content { flex: 1; overflow: hidden; position: relative; }
+  .view { display: none; height: 100%; overflow-y: auto; padding: 16px; }
+  .view.active { display: block; }
+  .view::-webkit-scrollbar { width: 5px; }
+  .view::-webkit-scrollbar-thumb { background: var(--border-strong); }
+
+  /* ── AI Panel ── */
+  #ai-panel {
+    width: 380px; background: var(--surface); border-left: 1px solid var(--border);
+    display: none; flex-direction: column; flex-shrink: 0;
+  }
+  #ai-panel.open { display: flex; }
+  #ai-panel-header {
+    padding: 12px 16px; border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  #ai-panel-header h3 { color: var(--purple, #7c3aed); font-size: 14px; font-weight: 600; }
+  #ai-messages { flex: 1; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+  .ai-msg { padding: 10px 12px; border-radius: var(--radius-md); font-size: 12px; line-height: 1.6; white-space: pre-wrap; }
+  .ai-msg.user { background: var(--surface-3); color: var(--text-1); align-self: flex-end; max-width: 90%; }
+  .ai-msg.assistant { background: rgba(124,58,237,.08); border: 1px solid rgba(124,58,237,.3); color: var(--text-1); align-self: flex-start; max-width: 95%; }
+  .ai-msg.loading { color: var(--text-3); font-style: italic; }
+  #ai-input-area { padding: 12px; border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: 8px; }
+  .mode-btn {
+    padding: 4px 10px; border: 1px solid var(--border); background: none;
+    color: var(--text-3); border-radius: var(--radius-md); cursor: pointer;
+    font-size: 11px; font-family: 'Helvetica', sans-serif;
+  }
+  .mode-btn.active { border-color: rgba(124,58,237,.6); color: #7c3aed; background: rgba(124,58,237,.08); }
+  #ai-question {
+    background: var(--surface-2); border: 1px solid var(--border); color: var(--text-1);
+    padding: 8px; border-radius: var(--radius-md); font-family: 'Helvetica', sans-serif;
+    font-size: 12px; resize: none; width: 100%;
+  }
+  #ai-send-btn {
+    background: #7c3aed; color: #fff; border: none; padding: 8px;
+    border-radius: var(--radius-md); cursor: pointer; font-family: 'Helvetica', sans-serif;
+    font-size: 12px; font-weight: 700;
+  }
+
+  /* ── Detail panel ── */
+  .detail-panel {
+    position: fixed; right: 0; top: 0; bottom: 0; width: 360px;
+    background: var(--surface); border-left: 1px solid var(--border);
+    z-index: 200; transform: translateX(100%); transition: .3s;
+    overflow-y: auto; padding: 16px;
+  }
+  .detail-panel.open { transform: translateX(0); }
+
+  /* ── Data tables ── */
+  .data-table { width: 100%; border-collapse: collapse; }
+  .data-table th {
+    background: var(--surface-3); color: var(--text-3);
+    font-family: 'Helvetica', monospace; font-size: 10px;
+    text-transform: none; letter-spacing: .05em; padding: 6px 8px;
+    text-align: left; position: sticky; top: 0; z-index: 1;
+    border-bottom: 1px solid var(--border);
+  }
+  .data-table td { padding: 5px 8px; border-bottom: 1px solid var(--border); font-size: 12px; word-break: break-all; max-width: 300px; color: var(--text-2); }
+  .data-table tr:hover td { background: var(--surface-3); }
+
+  /* ── Cards ── */
+  .vcard { background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 14px; margin-bottom: 12px; }
+  .vcard h3 { font-size: 13px; font-weight: 600; margin-bottom: 8px; color: var(--accent); }
+
+  /* ── ATT&CK ── */
+  #attack-matrix { display: grid; grid-template-columns: repeat(14,1fr); gap: 2px; font-size: 10px; }
+  .tactic-col { display: flex; flex-direction: column; gap: 2px; }
+  .tactic-header {
+    background: var(--surface-3); color: var(--accent); padding: 4px 6px;
+    font-size: 9px; font-weight: 700; text-align: center;
+    border-radius: var(--radius) var(--radius) 0 0;
+    font-family: 'Helvetica', monospace;
+  }
+  .technique-cell {
+    background: var(--surface-2); border: 1px solid var(--border);
+    padding: 3px 5px; border-radius: var(--radius); cursor: pointer; transition: .1s; line-height: 1.3;
+  }
+  .technique-cell:hover { background: var(--surface-3); }
+  .technique-cell.hit-high { background: var(--warning-dim); border-color: var(--warning); }
+  .technique-cell.hit-critical { background: var(--danger-dim); border-color: var(--danger); }
+  .tech-id { color: var(--text-3); font-size: 9px; font-family: 'Helvetica', monospace; }
+  .tech-name { color: var(--text-2); font-size: 10px; }
+
+  /* ── Misc ── */
+  .search-box {
+    background: var(--surface-2); border: 1px solid var(--border); color: var(--text-1);
+    padding: 6px 10px; border-radius: var(--radius-md);
+    font-family: 'Helvetica', sans-serif; font-size: 12px; width: 100%;
+  }
+  .filter-bar { display: flex; gap: 8px; align-items: center; margin-bottom: 12px; flex-wrap: wrap; }
+  .loader {
+    display: inline-block; width: 16px; height: 16px;
+    border: 2px solid var(--border); border-top-color: var(--accent);
+    border-radius: 50%; animation: vspin .7s linear infinite;
+  }
+  @keyframes vspin { to { transform: rotate(360deg); } }
+  .empty { color: var(--text-3); text-align: center; padding: 40px; font-size: 13px; }
+  .tag { display: inline-block; padding: 1px 6px; border-radius: var(--radius); font-size: 10px; background: var(--surface-3); color: var(--text-3); margin: 1px; }
+  .hunt-btn {
+    background: var(--accent-dim); border: 1px solid var(--accent); color: var(--accent);
+    padding: 2px 8px; border-radius: var(--radius); cursor: pointer;
+    font-size: 10px; font-family: 'Helvetica', sans-serif;
+  }
+  .apt-card { background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 14px; margin-bottom: 10px; position: relative; }
+  .apt-card.rank-1 { border-color: var(--danger); }
+  .apt-card.rank-2 { border-color: var(--warning); }
+  .apt-card.rank-3 { border-color: var(--success); }
+  .apt-confidence { font-family: 'Hanken Grotesk', sans-serif; font-size: 28px; font-weight: 700; position: absolute; top: 12px; right: 14px; }
+  .confidence-bar { height: 6px; background: var(--surface-3); border-radius: 3px; margin-top: 8px; overflow: hidden; }
+  .confidence-fill { height: 100%; border-radius: 3px; transition: .8s; }
+  .yara-hit { background: var(--surface-2); border-left: 3px solid var(--danger); padding: 10px 12px; margin-bottom: 8px; border-radius: 0 var(--radius-md) var(--radius-md) 0; }
+  .yara-hit.sev-high { border-left-color: var(--warning); }
+  .yara-hit.sev-medium { border-left-color: var(--success); }
+
+  /* badge aliases */
+  .badge-red    { background: var(--danger-dim);  color: var(--danger);}
+  .badge-yellow { background: var(--warning-dim); color: var(--warning);}
+  .badge-green  { background: var(--success-dim); color: var(--success);}
+  .badge-purple { background: rgba(124,58,237,.1); color: #7c3aed;}
+  .badge-cyan   { background: rgba(8,145,178,.1);  color: var(--success);}
+  .badge-muted  { background: var(--surface-3); color: var(--text-3); }
+  .badge-blue   { background: rgba(37,99,235,.1); color: #2563eb;}
+
+  /* button aliases for viewer */
+  .btn-danger  { background: var(--danger-dim); color: var(--danger);  }
+  .btn-purple  { background: rgba(124,58,237,.1); color: #7c3aed; }
+  .btn-green   { background: var(--success-dim); color: var(--success); }
+</style>
+
+{# ── Machine info bar ── #}
+<div id="machine-bar">
+  <span class="mbar-hostname">{{ machine.hostname }}</span>
+  <span class="badge badge-muted" style="font-family:'Helvetica',monospace;font-size:10px">{{ machine.platform|upper }}</span>
+  {% if machine.os_name %}<span style="color:var(--text-3);font-size:12px">{{ machine.os_name }}</span>{% endif %}
+  {% if machine.ticket_id %}<span class="badge badge-blue">{{ machine.ticket_id }}</span>{% endif %}
+  <div class="sep"></div>
+  <span style="color:var(--text-3);font-size:11px;font-family:'Helvetica',monospace">
+    {{ machine.upload_date.strftime('%Y-%m-%d %H:%M') if machine.upload_date else '' }}
+  </span>
+  <div style="flex:1"></div>
+  <button class="btn btn-sm btn-purple" onclick="toggleAI()">
+    <i class="fa-solid fa-robot" style="margin-right:5px"></i>IA Analyst
+  </button>
+</div>
+
+{# ── Nav tabs ── #}
+<div id="viewer-nav">
+  <button class="active" onclick="setView('dashboard',this)"><i class="fa-solid fa-chart-pie" style="margin-right:5px"></i>Dashboard</button>
+  <button onclick="setView('processes',this)"><i class="fa-solid fa-gear" style="margin-right:5px"></i>Processus</button>
+  <button onclick="setView('network',this)"><i class="fa-solid fa-globe" style="margin-right:5px"></i>Réseau</button>
+  <button onclick="setView('persistence',this)"><i class="fa-solid fa-link" style="margin-right:5px"></i>Persistance</button>
+  <button onclick="setView('users',this)"><i class="fa-solid fa-user" style="margin-right:5px"></i>Utilisateurs</button>
+  <button onclick="setView('hashes',this)"><i class="fa-solid fa-key" style="margin-right:5px"></i>Hashes</button>
+  <button onclick="setView('timeline',this)"><i class="fa-solid fa-calendar" style="margin-right:5px"></i>Timeline</button>
+  <button onclick="setView('ioc',this)"><i class="fa-solid fa-crosshairs" style="margin-right:5px"></i>IOC Center</button>
+  <button onclick="setView('yara',this)"><i class="fa-solid fa-magnifying-glass" style="margin-right:5px"></i>YARA Hits</button>
+  <button onclick="setView('attack',this)"><i class="fa-solid fa-shield-halved" style="margin-right:5px"></i>ATT&CK</button>
+  <button onclick="setView('attribution',this)"><i class="fa-solid fa-user-secret" style="margin-right:5px"></i>APT Attribution</button>
+  <button onclick="setView('behavioral',this)"><i class="fa-solid fa-chart-line" style="margin-right:5px"></i>Comportemental</button>
+  <button onclick="setView('hunt',this)"><i class="fa-solid fa-crosshairs" style="margin-right:5px"></i>Hunt</button>
+  <button onclick="setView('notes',this)"><i class="fa-solid fa-note-sticky" style="margin-right:5px"></i>Notes</button>
+</div>
+
+{# ── Main area: machine sidebar + content + AI panel ── #}
+<div id="viewer-main">
+
+  {# Machine sidebar #}
+  <div id="viewer-sidebar">
+    <div class="vsb-section">
+      <h4>Score IOC</h4>
+      <div style="display:flex;align-items:center;gap:10px">
+        <div class="score-num {% if (machine.threat_score or 0)>=70 %}crit{% elif (machine.threat_score or 0)>=40 %}high{% else %}ok{% endif %}">{{ machine.threat_score or 0 }}</div>
+        <div style="flex:1">
+          <div style="font-size:10px;color:var(--text-3)">/100</div>
+          <div class="score-bar"><div class="score-fill" style="width:{{ machine.threat_score or 0 }}%;background:{% if (machine.threat_score or 0)>=70 %}var(--danger){% elif (machine.threat_score or 0)>=40 %}var(--warning){% else %}var(--success){% endif %}"></div></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="vsb-section">
+      <h4>Score Comportemental</h4>
+      <div style="display:flex;align-items:center;gap:10px">
+        <div class="score-num {% if (machine.behavioral_score or 0)>=70 %}crit{% elif (machine.behavioral_score or 0)>=40 %}high{% else %}ok{% endif %}" id="beh-score-val">{{ machine.behavioral_score or 0 }}</div>
+        <div style="flex:1">
+          <div style="font-size:10px;color:var(--text-3)">/100</div>
+          <div class="score-bar"><div class="score-fill" id="beh-score-bar" style="width:{{ machine.behavioral_score or 0 }}%;background:{% if (machine.behavioral_score or 0)>=70 %}var(--danger){% elif (machine.behavioral_score or 0)>=40 %}var(--warning){% else %}var(--success){% endif %}"></div></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="vsb-section">
+      <h4>APT Probable</h4>
+      <div id="sidebar-apt">
+        {% if machine.apt_attribution %}
+          <div style="font-size:12px"><strong>Voir Attribution</strong> <span class="badge badge-red" style="font-size:10px">Analysé</span></div>
+        {% else %}
+          <span style="color:var(--text-3);font-size:11px">Non analysé - <a href="#" onclick="runAttribution()" style="color:var(--accent)">Lancer</a></span>
+        {% endif %}
+      </div>
+    </div>
+
+    <div class="vsb-section">
+      <h4>Machine</h4>
+      <div style="font-size:11px;display:flex;flex-direction:column;gap:3px">
+        <div class="stat-row"><span class="label">UUID</span><span style="font-family:'Helvetica',monospace;font-size:10px">{{ machine.uuid[:8] }}…</span></div>
+        <div class="stat-row"><span class="label">Tenant</span><span>{{ machine.tenant.name if machine.tenant else 'N/A' }}</span></div>
+        <div class="stat-row"><span class="label">SHA256</span><span style="font-family:'Helvetica',monospace;font-size:10px">{{ (machine.sha256_archive or 'N/A')[:10] }}…</span></div>
+      </div>
+    </div>
+
+    <div class="vsb-section" style="display:flex;flex-direction:column;gap:6px">
+      <button class="btn btn-danger btn-sm" onclick="runIOCScan()" style="width:100%"><i class="fa-solid fa-crosshairs" style="margin-right:5px"></i>Scanner IOCs</button>
+      <button class="btn btn-purple btn-sm" onclick="runYaraScan()" style="width:100%"><i class="fa-solid fa-magnifying-glass" style="margin-right:5px"></i>YARA Scan</button>
+      <button class="btn btn-primary btn-sm" onclick="runAttribution()" style="width:100%"><i class="fa-solid fa-user-secret" style="margin-right:5px"></i>Attribution APT</button>
+      <button class="btn btn-green btn-sm" onclick="openAI('triage')" style="width:100%"><i class="fa-solid fa-robot" style="margin-right:5px"></i>Triage Auto IA</button>
+    </div>
+
+    <div class="vsb-section">
+      <h4>Données</h4>
+      <div style="font-size:11px;display:flex;flex-direction:column;gap:3px">
+        <div class="stat-row"><span class="label">Processus</span><span id="cnt-proc" style="color:var(--accent);font-weight:600">-</span></div>
+        <div class="stat-row"><span class="label">Connexions</span><span id="cnt-net" style="color:var(--accent);font-weight:600">-</span></div>
+        <div class="stat-row"><span class="label">IOC hits</span><span id="cnt-ioc" style="color:var(--danger);font-weight:600">-</span></div>
+        <div class="stat-row"><span class="label">YARA hits</span><span id="cnt-yara" style="color:var(--warning);font-weight:600">-</span></div>
+      </div>
+    </div>
+  </div>
+
+  {# Content views #}
+  <div id="viewer-content">
+
+    <!-- DASHBOARD -->
+    <div id="view-dashboard" class="view active">
+      <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:16px">
+        <div class="vcard" style="text-align:center"><div style="font-size:28px;font-weight:700;color:var(--accent)" id="db-proc">-</div><div style="color:var(--text-3);font-size:11px">Processus</div></div>
+        <div class="vcard" style="text-align:center"><div style="font-size:28px;font-weight:700;color:var(--accent)" id="db-net">-</div><div style="color:var(--text-3);font-size:11px">Connexions TCP</div></div>
+        <div class="vcard" style="text-align:center"><div style="font-size:28px;font-weight:700;color:var(--danger)" id="db-ioc">-</div><div style="color:var(--text-3);font-size:11px">IOC Détectés</div></div>
+        <div class="vcard" style="text-align:center"><div style="font-size:28px;font-weight:700;color:var(--warning)" id="db-yara">-</div><div style="color:var(--text-3);font-size:11px">YARA Hits</div></div>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+        <div class="vcard"><h3><i class="fa-solid fa-circle" style="color:var(--danger);margin-right:6px;font-size:10px"></i>IOC Critiques</h3><div id="dash-ioc-list"><div class="empty">Scanner les IOCs d'abord</div></div></div>
+        <div class="vcard"><h3><i class="fa-solid fa-magnifying-glass" style="color:var(--accent);margin-right:6px;font-size:10px"></i>YARA Hits</h3><div id="dash-yara-list"><span class="loader"></span></div></div>
+        <div class="vcard"><h3><i class="fa-solid fa-gear" style="color:var(--warning);margin-right:6px;font-size:10px"></i>Processus Suspects</h3><div id="dash-proc-list"><span class="loader"></span></div></div>
+        <div class="vcard"><h3><i class="fa-solid fa-globe" style="color:var(--success);margin-right:6px;font-size:10px"></i>Connexions Suspectes</h3><div id="dash-net-list"><span class="loader"></span></div></div>
+      </div>
+      <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap">
+        <button class="btn btn-purple" onclick="openAI('triage')"><i class="fa-solid fa-robot" style="margin-right:5px"></i>Triage Auto IA</button>
+        <button class="btn btn-green" onclick="openAI('rapport')"><i class="fa-solid fa-file" style="margin-right:5px"></i>Rapport IA</button>
+        <button class="btn btn-primary" onclick="runAttribution()"><i class="fa-solid fa-user-secret" style="margin-right:5px"></i>Attribution APT</button>
+        <button class="btn btn-danger btn-sm" onclick="runYaraScan()"><i class="fa-solid fa-magnifying-glass" style="margin-right:5px"></i>YARA Scan</button>
+      </div>
+    </div>
+
+    <!-- PROCESSES -->
+    <div id="view-processes" class="view">
+      <div class="filter-bar">
+        <input class="search-box" placeholder="Filtrer…" oninput="filterTable('ptbl',this.value)" style="width:300px">
+        <button class="btn btn-purple btn-sm" onclick="openAI('chat','Liste les processus les plus suspects avec PID et explication')"><i class="fa-solid fa-robot" style="margin-right:4px"></i>IA</button>
+      </div>
+      <div style="overflow-x:auto"><table class="data-table" id="ptbl">
+        <thead><tr><th>PID</th><th>PPID</th><th>Nom</th><th>Chemin</th><th>Utilisateur</th><th>Heure</th><th>IOC</th></tr></thead>
+        <tbody id="proc-body"><tr><td colspan="7" class="empty"><span class="loader"></span></td></tr></tbody>
+      </table></div>
+    </div>
+
+    <!-- NETWORK -->
+    <div id="view-network" class="view">
+      <div class="filter-bar">
+        <input class="search-box" placeholder="Filtrer IP/port…" oninput="filterTable('ntbl',this.value)" style="width:300px">
+        <button class="btn btn-purple btn-sm" onclick="openAI('chat','Identifie les connexions C2 potentielles et corrèle avec les autoruns')"><i class="fa-solid fa-robot" style="margin-right:4px"></i>IA</button>
+      </div>
+      <div style="overflow-x:auto"><table class="data-table" id="ntbl">
+        <thead><tr><th>Proto</th><th>IP Locale</th><th>Port Local</th><th>IP Distante</th><th>Port</th><th>État</th><th>PID</th><th>Threat Intel</th></tr></thead>
+        <tbody id="net-body"><tr><td colspan="8" class="empty"><span class="loader"></span></td></tr></tbody>
+      </table></div>
+    </div>
+
+    <!-- PERSISTENCE -->
+    <div id="view-persistence" class="view">
+      <div class="filter-bar">
+        <input class="search-box" placeholder="Filtrer…" oninput="filterTable('perstbl',this.value)" style="width:300px">
+        <button class="btn btn-purple btn-sm" onclick="openAI('chat','Identifie les mécanismes de persistance les plus dangereux')"><i class="fa-solid fa-robot" style="margin-right:4px"></i>IA</button>
+      </div>
+      <div style="overflow-x:auto"><table class="data-table" id="perstbl">
+        <thead><tr><th>Type</th><th>Nom</th><th>Valeur / Path</th><th>Localisation</th><th>IOC</th></tr></thead>
+        <tbody id="pers-body"><tr><td colspan="5" class="empty"><span class="loader"></span></td></tr></tbody>
+      </table></div>
+    </div>
+
+    <!-- USERS -->
+    <div id="view-users" class="view">
+      <div style="overflow-x:auto"><table class="data-table" id="utbl">
+        <thead><tr><th>Utilisateur</th><th>Groupes</th><th>Dernière Connexion</th><th>Shell/Profile</th><th>Statut</th></tr></thead>
+        <tbody id="users-body"><tr><td colspan="5" class="empty"><span class="loader"></span></td></tr></tbody>
+      </table></div>
+    </div>
+
+    <!-- HASHES -->
+    <div id="view-hashes" class="view">
+      <div class="filter-bar">
+        <input class="search-box" placeholder="Filtrer hash/fichier…" oninput="filterTable('htbl',this.value)" style="width:350px">
+      </div>
+      <div style="overflow-x:auto"><table class="data-table" id="htbl">
+        <thead><tr><th>Fichier</th><th>Hash SHA256</th><th>Taille</th><th>Type</th><th>Sandbox</th><th>IOC</th></tr></thead>
+        <tbody id="hash-body"><tr><td colspan="6" class="empty"><span class="loader"></span></td></tr></tbody>
+      </table></div>
+    </div>
+
+    <!-- TIMELINE -->
+    <div id="view-timeline" class="view">
+      <div id="timeline-container"><span class="loader"></span></div>
+    </div>
+
+    <!-- IOC CENTER -->
+    <div id="view-ioc" class="view">
+      <div class="filter-bar">
+        <input class="search-box" id="ioc-q" placeholder="Filtrer…" oninput="filterTable('ioctbl',this.value)" style="width:280px">
+        <select id="ioc-sev" class="search-box" style="width:140px" onchange="filterTable('ioctbl',document.getElementById('ioc-q').value)">
+          <option value="">Toutes sévérités</option><option value="critical">Critical</option><option value="high">High</option><option value="medium">Medium</option>
+        </select>
+        <button class="btn btn-primary btn-sm" onclick="runIOCScan()">▶ Scanner</button>
+        <button class="btn btn-purple btn-sm" onclick="openAI('triage')"><i class="fa-solid fa-robot" style="margin-right:4px"></i>Triage IA</button>
+      </div>
+      <div id="ioc-summary"></div>
+      <div style="overflow-x:auto"><table class="data-table" id="ioctbl">
+        <thead><tr><th>Sévérité</th><th>Type</th><th>Valeur IOC</th><th>Contexte</th><th>Description</th></tr></thead>
+        <tbody id="ioc-body"><tr><td colspan="5" class="empty">Cliquer "Scanner" pour lancer l'analyse IOC</td></tr></tbody>
+      </table></div>
+    </div>
+
+    <!-- YARA HITS -->
+    <div id="view-yara" class="view">
+      <div class="filter-bar">
+        <button class="btn btn-danger btn-sm" onclick="runYaraScan()">Rescanner</button>
+        <button class="btn btn-purple btn-sm" onclick="openAI('chat','Analyse les hits YARA détectés et explique leur signification')"><i class="fa-solid fa-robot" style="margin-right:4px"></i>IA</button>
+      </div>
+      <div id="yara-container"><span class="loader"></span></div>
+    </div>
+
+    <!-- ATT&CK MATRIX -->
+    <div id="view-attack" class="view">
+      <div style="margin-bottom:12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+        <span class="badge badge-red">■ Critique</span>
+        <span class="badge badge-yellow">■ Élevé</span>
+        <button class="btn btn-purple btn-sm" onclick="openAI('chat','Quelles techniques ATT&CK non encore détectées sont probables? Liste les gaps de détection.')"><i class="fa-solid fa-robot" style="margin-right:4px"></i>Gap Analysis</button>
+      </div>
+      <div style="overflow:auto;max-height:calc(100vh - 260px)">
+        <div id="attack-matrix"></div>
+      </div>
+    </div>
+
+    <!-- APT ATTRIBUTION -->
+    <div id="view-attribution" class="view">
+      <div class="filter-bar">
+        <button class="btn btn-primary" onclick="runAttribution()">Recalculer Attribution</button>
+        <button class="btn btn-purple btn-sm" onclick="openAI('chat','Quelle est l attribution APT la plus probable et pourquoi?')"><i class="fa-solid fa-robot" style="margin-right:4px"></i>Avis IA</button>
+      </div>
+      <div class="vcard" style="background:var(--warning-dim);border-color:var(--warning);margin-bottom:16px">
+        <div style="font-size:11px;color:var(--warning)">⚠️ DISCLAIMER - Attribution indicative uniquement. Basée sur correspondance TTPs/patterns, non sur attribution définitive.</div>
+      </div>
+      <div id="attribution-container"><div class="empty">Cliquer "Recalculer Attribution"</div></div>
+    </div>
+
+    <!-- BEHAVIORAL -->
+    <div id="view-behavioral" class="view">
+      <div class="filter-bar">
+        <button class="btn btn-primary" onclick="runBehavioral()">Recalculer</button>
+        <button class="btn btn-purple btn-sm" onclick="openAI('chat','Explique les anomalies comportementales et leur significance')"><i class="fa-solid fa-robot" style="margin-right:4px"></i>IA</button>
+      </div>
+      <div id="behavioral-container"><span class="loader"></span></div>
+    </div>
+
+    <!-- HUNT -->
+    <div id="view-hunt" class="view">
+      <div class="filter-bar">
+        <input class="search-box" id="hunt-q" placeholder="Filtrer queries…" style="width:220px" oninput="filterHunt()">
+        <select id="hunt-tactic" class="search-box" style="width:180px" onchange="filterHunt()">
+          <option value="">Toutes tactiques</option>
+          <option value="discovery">Discovery</option><option value="persistence">Persistence</option>
+          <option value="execution">Execution</option><option value="lateral-movement">Lateral Movement</option>
+          <option value="exfiltration">Exfiltration</option><option value="defense-evasion">Defense Evasion</option>
+          <option value="credential-access">Credential Access</option><option value="impact">Impact</option>
+        </select>
+        <select id="hunt-plat" class="search-box" style="width:110px" onchange="filterHunt()">
+          <option value="">Tout</option><option value="win">Windows</option><option value="nix">Linux</option>
+        </select>
+      </div>
+      <div id="hunt-container"><span class="loader"></span></div>
+    </div>
+
+    <!-- NOTES -->
+    <div id="view-notes" class="view">
+      <div class="vcard" style="margin-bottom:12px">
+        <h3>Ajouter une note</h3>
+        <div style="display:flex;gap:8px;margin-top:8px;align-items:flex-start">
+          <select id="note-tag" class="search-box" style="width:160px;flex-shrink:0">
+            <option value="observation">Observation</option><option value="ioc">IOC</option>
+            <option value="action">Action</option><option value="hypothesis">Hypothèse</option>
+            <option value="recommendation">Recommandation</option>
+          </select>
+          <textarea id="note-content" class="search-box" rows="2" placeholder="Note…" style="flex:1;resize:vertical"></textarea>
+          <button class="btn btn-primary" onclick="submitNote()" style="flex-shrink:0">Ajouter</button>
+        </div>
+      </div>
+      <div id="notes-container"><div class="empty">Aucune note. Utilisez le formulaire ci-dessus.</div></div>
+    </div>
+  </div>{# /viewer-content #}
+
+  {# AI Panel #}
+  <div id="ai-panel">
+    <div id="ai-panel-header">
+      <h3><i class="fa-solid fa-robot" style="margin-right:6px"></i>TITAN AI Analyst</h3>
+      <button style="background:none;border:none;color:var(--text-3);cursor:pointer;font-size:18px" onclick="toggleAI()">✕</button>
+    </div>
+    <div style="padding:8px 12px;border-bottom:1px solid var(--border);display:flex;gap:4px">
+      <button class="mode-btn active" onclick="setAIMode('triage',this)">⚡ Triage</button>
+      <button class="mode-btn" onclick="setAIMode('chat',this)">💬 Chat</button>
+      <button class="mode-btn" onclick="setAIMode('rapport',this)">📄 Rapport</button>
+    </div>
+    <div id="ai-messages"></div>
+    <div id="ai-input-area">
+      <div id="ai-help" style="font-size:11px;color:var(--text-3)">Mode Triage : analyse automatique des IOC et données</div>
+      <div id="ai-chat-input" style="display:none">
+        <textarea id="ai-question" rows="2" placeholder="Question sur cette machine…"></textarea>
+      </div>
+      <button id="ai-send-btn" onclick="sendAI()">▶ Envoyer à Claude</button>
+      <div id="ai-dl" style="display:none;gap:6px">
+        <button class="btn btn-green btn-sm" onclick="dlReport('md')">⬇ .md</button>
+        <button class="btn btn-primary btn-sm" onclick="dlReport('html')">⬇ .html</button>
+      </div>
+    </div>
+  </div>
+
+</div>{# /viewer-main #}
+
+{# Detail panel #}
+<div id="detail-panel" class="detail-panel">
+  <button onclick="document.getElementById('detail-panel').classList.remove('open')" style="background:none;border:none;color:var(--text-3);cursor:pointer;font-size:18px;float:right">✕</button>
+  <div id="detail-content" style="clear:both;margin-top:8px"></div>
+</div>
+{% endblock %}
+
+
+{% block scripts %}
+<script>
+const S={
+  uuid:'{{ machine.uuid }}',id:{{ machine.id }},platform:'{{ machine.platform }}',
+  rawData:null,parsed:{},iocs:[],yaraHits:[],huntQueries:[],aiMode:'triage',lastReport:''
+};
+
+window.addEventListener('load',async()=>{
+  await loadData();
+  loadYaraHits();loadHuntQueries();runBehavioral();
+});
+
+async function loadData(){
+  try{
+    const r=await fetch(`/api/get_machine_data/${S.uuid}`);
+    const d=await r.json();
+    if(d.ok){S.rawData=d.data;S.parsed=parseSections(d.data);renderAll();}
+  }catch(e){console.error(e);}
+}
+
+function parseSections(raw){
+  if(!raw)return{};
+  const s={};
+  const blocks=raw.split(/={3,}\s*([A-Z_\s]+?)\s*={3,}/m);
+  let cur='misc';
+  for(let i=0;i<blocks.length;i++){
+    if(i%2===1)cur=blocks[i].trim().toLowerCase().replace(/\s+/g,'_');
+    else{const lines=blocks[i].split('\n').filter(l=>l.trim());if(lines.length)s[cur]=(s[cur]||[]).concat(lines);}
+  }
+  if(!s.processes)s.processes=raw.split('\n').filter(l=>/pid|process|\.exe/i.test(l)).slice(0,300);
+  if(!s.tcp_connections)s.tcp_connections=raw.split('\n').filter(l=>/tcp|udp|\d+\.\d+\.\d+\.\d+:\d+/i.test(l)).slice(0,300);
+  if(!s.autoruns)s.autoruns=raw.split('\n').filter(l=>/autorun|run_key|service|task|startup/i.test(l)).slice(0,200);
+  if(!s.users)s.users=raw.split('\n').filter(l=>/user|account|group|uid/i.test(l)).slice(0,100);
+  if(!s.file_hashes)s.file_hashes=raw.split('\n').filter(l=>/[a-f0-9]{64}/i.test(l)).slice(0,200);
+  return s;
+}
+function csvParse(line){const r=[];let c='',q=false;for(const ch of line){if(ch==='"')q=!q;else if(ch===','&&!q){r.push(c.trim());c='';}else c+=ch;}r.push(c.trim());return r;}
+
+function setView(id,btn){
+  document.querySelectorAll('.view').forEach(v=>v.classList.remove('active'));
+  document.querySelectorAll('#viewer-nav button').forEach(b=>b.classList.remove('active'));
+  if(id){const el=document.getElementById('view-'+id);if(el)el.classList.add('active');}
+  if(btn)btn.classList.add('active');
+  if(id==='attack')renderAttack();
+  if(id==='ioc'){loadIOCs();}
+  if(id==='yara')loadYaraHits();
+}
+function filterTable(id,q){
+  const rows=document.querySelectorAll('#'+id+' tbody tr');
+  const sev=(document.getElementById('ioc-sev')||{}).value||'';
+  rows.forEach(r=>{
+    const t=r.textContent.toLowerCase();
+    r.style.display=((!q||t.includes(q.toLowerCase()))&&(!sev||t.includes(sev)))?'':'none';
+  });
+}
+
+function renderAll(){
+  renderCounts();renderProcesses();renderNetwork();renderPersistence();
+  renderUsers();renderHashes();renderTimeline();renderDashSuspects();
+}
+function renderCounts(){
+  const p=(S.parsed.processes||[]).length,n=(S.parsed.tcp_connections||[]).length;
+  document.getElementById('db-proc').textContent=p;
+  document.getElementById('db-net').textContent=n;
+  document.getElementById('cnt-proc').textContent=p;
+  document.getElementById('cnt-net').textContent=n;
+}
+function sevBadge(s){const m={critical:'badge-red',high:'badge-yellow',medium:'badge-cyan'};return`<span class="badge ${m[s]||'badge-muted'}">${s||'?'}</span>`;}
+function iocTag(txt){if(!txt||!S.iocs.length)return'';const tl=txt.toLowerCase();for(const i of S.iocs)if(tl.includes(i.value.toLowerCase()))return`<span class="badge badge-red">⚠ IOC</span>`;return'';}
+
+function renderDashSuspects(){
+  const susp=/cmd|powershell|wscript|mshta|cscript|rundll32|regsvr32|certutil/i;
+  const procs=(S.parsed.processes||[]).filter(l=>susp.test(l)).slice(0,5);
+  document.getElementById('dash-proc-list').innerHTML=procs.length
+    ?procs.map(l=>`<div style="font-size:11px;margin-bottom:3px;color:var(--warning)">⚠ ${l.substring(0,80)}</div>`).join('')
+    :'<div class="empty">Aucun processus suspect</div>';
+  const nets=(S.parsed.tcp_connections||[]).filter(l=>/ESTABLISHED|:(4444|1337|31337|4242|8888)/i.test(l)).slice(0,5);
+  document.getElementById('dash-net-list').innerHTML=nets.length
+    ?nets.map(l=>`<div style="font-size:11px;margin-bottom:3px;color:var(--success)">🌐 ${l.substring(0,80)}</div>`).join('')
+    :'<div class="empty">Aucune connexion suspecte</div>';
+}
+
+function renderProcesses(){
+  const tbody=document.getElementById('proc-body');
+  const lines=S.parsed.processes||[];
+  if(!lines.length){tbody.innerHTML='<tr><td colspan="7" class="empty">Données processus non trouvées</td></tr>';return;}
+  const sus=/cmd\.exe|powershell|wscript|mshta|cscript|rundll32|regsvr32|certutil|bitsadmin/i;
+  // CSV cols from backend: ProcessId,ParentProcessId,Name,ExecutablePath,ParentName,CreationDate
+  let h='';
+  for(const l of lines.slice(0,500)){
+    const c=csvParse(l);if(c.length<2)continue;
+    const name=c[2]||'';const path=c[3]||'';const pid=c[0]||'';
+    const f=sus.test(name)||sus.test(path);
+    h+=`<tr${f?' style="background:var(--warning-dim)"':''}>
+      <td style="font-family:'Helvetica',monospace;font-size:11px">${pid.substring(0,8)}</td>
+      <td style="font-family:'Helvetica',monospace;font-size:11px">${(c[1]||'-').substring(0,8)}</td>
+      <td${f?' style="color:var(--warning);font-weight:600"':''}>${name.substring(0,50)}</td>
+      <td style="font-size:11px;color:var(--text-3)">${path.substring(0,100)}</td>
+      <td>${(c[4]||'-').substring(0,30)}</td>
+      <td style="font-size:11px">${(c[5]||'-').substring(0,19)}</td>
+      <td>${iocTag(l)}</td></tr>`;
+  }
+  tbody.innerHTML=h||'<tr><td colspan="7" class="empty">Aucun processus parsé</td></tr>';
+}
+
+function renderNetwork(){
+  const tbody=document.getElementById('net-body');
+  const lines=S.parsed.tcp_connections||[];
+  if(!lines.length){tbody.innerHTML='<tr><td colspan="8" class="empty">Données réseau non trouvées</td></tr>';return;}
+  // CSV cols from backend: State,LocalAddress,LocalPort,RemoteAddress,RemotePort,State,OwningProcess,ProcessName
+  let h='';
+  for(const l of lines.slice(0,500)){
+    const c=csvParse(l);if(c.length<3)continue;
+    const remoteIP=c[3]||'';const remotePort=c[4]||'';
+    const suspicious=/(4444|1337|31337|4242|8888|9090|6666|2222)/.test(remotePort)||
+                     (/ESTABLISHED/i.test(l)&&remoteIP&&remoteIP!=='::');
+    h+=`<tr${suspicious?' style="background:var(--danger-dim)"':''}>
+      <td><span class="badge badge-muted" style="font-size:10px">TCP</span></td>
+      <td style="font-size:11px">${(c[1]||'-').substring(0,30)}</td>
+      <td style="font-family:'Helvetica',monospace;font-size:11px">${c[2]||'-'}</td>
+      <td style="font-size:11px${suspicious?';color:var(--danger)':''}">${remoteIP.substring(0,30)}</td>
+      <td style="font-family:'Helvetica',monospace;font-size:11px${suspicious?';color:var(--danger)':''}">${remotePort}</td>
+      <td><span class="badge badge-muted" style="font-size:10px">${(c[0]||'-').substring(0,15)}</span></td>
+      <td style="font-size:11px">${(c[6]||'-').substring(0,8)}</td>
+      <td>${iocTag(l)}</td></tr>`;
+  }
+  tbody.innerHTML=h||'<tr><td colspan="8" class="empty">Aucune connexion parsée</td></tr>';
+}
+
+function renderPersistence(){
+  const tbody=document.getElementById('pers-body');
+  const lines=[...(S.parsed.autoruns||[]),...(S.parsed.services||[]),...(S.parsed.scheduled_tasks||[])];
+  if(!lines.length){tbody.innerHTML='<tr><td colspan="5" class="empty">Données persistance non trouvées</td></tr>';return;}
+  let h='';
+  for(const l of lines.slice(0,400)){
+    const c=csvParse(l);if(c.length<1)continue;
+    const type=l.match(/service/i)?'Service':l.match(/task|schedul/i)?'Task':l.match(/wmi/i)?'WMI':'Autorun';
+    const val=c.find(v=>v.length>5&&/[a-z]/i.test(v))||c[0]||'-';
+    h+=`<tr><td><span class="badge badge-muted">${type}</span></td>
+      <td>${(c[0]||'-').substring(0,60)}</td>
+      <td style="font-size:11px">${val.substring(0,120)}</td>
+      <td style="font-size:11px;color:var(--text-3)">-</td>
+      <td>${iocTag(l)}</td></tr>`;
+  }
+  tbody.innerHTML=h||'<tr><td colspan="5" class="empty">Aucune persistance parsée</td></tr>';
+}
+
+function renderUsers(){
+  const tbody=document.getElementById('users-body');
+  const lines=S.parsed.users||[];
+  if(!lines.length){tbody.innerHTML='<tr><td colspan="5" class="empty">Données utilisateurs non trouvées</td></tr>';return;}
+  // CSV cols: Name,SID,LastLogon,Description,Enabled
+  let h='';
+  for(const l of lines.slice(0,200)){
+    const c=csvParse(l);if(c.length<1)continue;
+    const name=c[0]||'';
+    const adm=/admin|administrateur|root|SYSTEM/i.test(name)||/S-1-5-18|S-1-5-19|S-1-5-20/.test(l);
+    const enabled=c[4]||'';const isEnabled=enabled.toLowerCase()!=='false';
+    h+=`<tr>
+      <td style="font-weight:${adm?'700':'400'};color:${adm?'var(--warning)':'inherit'}">${name.substring(0,40)}</td>
+      <td style="font-size:10px;font-family:'Helvetica',monospace;color:var(--text-3)">${(c[1]||'-').substring(0,30)}</td>
+      <td style="font-size:11px">${(c[2]||'-').substring(0,20)}</td>
+      <td style="font-size:11px;color:var(--text-3)">${(c[3]||'-').substring(0,60)}</td>
+      <td>${isEnabled
+        ?'<span class="badge badge-green" style="font-size:10px">Actif</span>'
+        :'<span class="badge badge-muted" style="font-size:10px">Désactivé</span>'}
+        ${adm?'<span class="badge badge-yellow" style="font-size:10px;margin-left:3px">Admin</span>':''}</td>
+      </tr>`;
+  }
+  tbody.innerHTML=h||'<tr><td colspan="5" class="empty">Aucun utilisateur parsé</td></tr>';
+}
+
+function renderHashes(){
+  const tbody=document.getElementById('hash-body');
+  const lines=S.parsed.file_hashes||[];
+  if(!lines.length){tbody.innerHTML='<tr><td colspan="6" class="empty">Données hashes non trouvées</td></tr>';return;}
+  // CSV cols: File,SHA256,SizeMB,Path
+  let h='';
+  for(const l of lines.slice(0,300)){
+    const c=csvParse(l);if(c.length<2)continue;
+    const filename=c[0]||'';
+    const hash=(c[1]||'').trim();
+    const size=c[2]||'';
+    const path=c[3]||'';
+    const isHash=/^[a-f0-9]{64}$/i.test(hash);
+    const btn=isHash
+      ?`<button onclick="sandbox('${hash}')" class="btn btn-sm badge-muted" style="font-size:10px">VT</button>`
+      :'-';
+    h+=`<tr>
+      <td style="font-size:11px">${filename.substring(0,50)}</td>
+      <td style="font-size:10px;font-family:'Helvetica',monospace;color:var(--text-3)">${isHash?hash.substring(0,24)+'…':'-'}</td>
+      <td style="font-size:11px">${size} MB</td>
+      <td style="font-size:10px;color:var(--text-3)">${path.substring(0,60)}</td>
+      <td>${btn}</td>
+      <td>${iocTag(l)}</td></tr>`;
+  }
+  tbody.innerHTML=h||'<tr><td colspan="6" class="empty">Aucun hash parsé</td></tr>';
+}
+
+function renderTimeline(){
+  const el=document.getElementById('timeline-container');
+  if(!S.rawData){el.innerHTML='<div class="empty">Aucune donnée</div>';return;}
+  const m=[...S.rawData.matchAll(/(\d{4}[-/]\d{2}[-/]\d{2})[T ](\d{2}:\d{2})/g)].slice(0,500);
+  if(!m.length){el.innerHTML='<div class="empty">Aucun timestamp trouvé</div>';return;}
+  const byDate={};
+  m.forEach(x=>{const d=x[1];byDate[d]=(byDate[d]||0)+1;});
+  const sorted=Object.entries(byDate).sort((a,b)=>a[0].localeCompare(b[0]));
+  const max=Math.max(...sorted.map(e=>e[1]));
+  el.innerHTML='<div style="display:flex;flex-direction:column;gap:4px">'+sorted.map(([date,count])=>
+    `<div style="display:flex;align-items:center;gap:8px">
+      <span style="width:100px;color:var(--text-3);font-size:11px;font-family:'Helvetica',monospace">${date}</span>
+      <div style="flex:1;height:16px;background:var(--surface-3);border-radius:2px;overflow:hidden">
+        <div style="width:${Math.round(count/max*100)}%;height:100%;background:var(--accent);opacity:.7"></div>
+      </div>
+      <span style="width:36px;text-align:right;font-size:11px;color:var(--accent)">${count}</span>
+    </div>`).join('')+'</div>';
+}
+
+async function loadIOCs(){
+  if(S.iocs.length)return;
+  try{const r=await fetch('/api/iocs');const d=await r.json();if(d.ok)S.iocs=d.iocs;}catch(e){}
+}
+async function runIOCScan(){
+  await loadIOCs();if(!S.rawData){alert('Données non chargées');return;}
+  const rawLow=S.rawData.toLowerCase();const hits=[];
+  for(const ioc of S.iocs){
+    if(!ioc.value)continue;
+    const idx=rawLow.indexOf(ioc.value.toLowerCase());
+    if(idx!==-1){const ctx=S.rawData.substring(Math.max(0,idx-40),idx+ioc.value.length+80);hits.push({...ioc,ctx});}
+  }
+  document.getElementById('db-ioc').textContent=hits.length;
+  document.getElementById('cnt-ioc').textContent=hits.length;
+  document.getElementById('ioc-summary').innerHTML=
+    `<div class="vcard" style="background:var(--${hits.length?'danger':'success'}-dim);border-color:var(--${hits.length?'danger':'success'});margin-bottom:12px">
+      <strong>${hits.length} IOC(s)</strong> détecté(s) sur ${S.iocs.length} règles
+    </div>`;
+  document.getElementById('dash-ioc-list').innerHTML=hits.length
+    ?hits.slice(0,5).map(h=>`<div style="font-size:11px;margin-bottom:4px">${sevBadge(h.severity)} <strong>${h.value}</strong></div>`).join('')
+    :'<div class="empty">✓ Aucun IOC détecté</div>';
+  document.getElementById('ioc-body').innerHTML=hits.map(h=>
+    `<tr><td>${sevBadge(h.severity)}</td><td><span class="badge badge-muted">${h.type}</span></td>
+     <td style="color:var(--danger);font-family:'Helvetica',monospace">${h.value}</td>
+     <td style="font-size:10px;color:var(--text-3)">…${(h.ctx||'').replace(/</g,'&lt;').substring(0,80)}…</td>
+     <td>${h.description||'-'}</td></tr>`
+  ).join('')||'<tr><td colspan="5" class="empty">✓ Aucun IOC détecté</td></tr>';
+}
+
+async function loadYaraHits(){
+  try{
+    const r=await fetch(`/api/yara/hits/${S.uuid}`);const d=await r.json();
+    if(d.ok){S.yaraHits=d.hits;renderYara();}
+  }catch(e){}
+}
+async function runYaraScan(){
+  const btn=event&&event.target;if(btn){btn.disabled=true;btn.textContent='Scan…';}
+  try{
+    const r=await fetch(`/api/yara/scan/${S.uuid}`,{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});const d=await r.json();
+    if(d.ok){alert(`YARA: ${d.hit_count} règle(s) matchée(s)`);await loadYaraHits();}
+    else alert('Erreur: '+d.error);
+  }finally{if(btn){btn.disabled=false;btn.textContent='🔍 YARA Scan';}}
+}
+function renderYara(){
+  const el=document.getElementById('yara-container');if(!el)return;
+  document.getElementById('db-yara').textContent=S.yaraHits.length;
+  document.getElementById('cnt-yara').textContent=S.yaraHits.length;
+  document.getElementById('dash-yara-list').innerHTML=S.yaraHits.length
+    ?S.yaraHits.slice(0,5).map(h=>`<div style="font-size:11px;margin-bottom:4px">${sevBadge(h.severity)} ${h.rule_name}</div>`).join('')
+    :'<div class="empty">Aucun hit YARA</div>';
+  if(!S.yaraHits.length){el.innerHTML='<div class="empty">Aucun hit YARA - Lancer un scan</div>';return;}
+  el.innerHTML=S.yaraHits.map(h=>
+    `<div class="yara-hit sev-${h.severity}">
+      <div style="display:flex;justify-content:space-between"><strong>${h.rule_name}</strong>${sevBadge(h.severity)}</div>
+      <div style="color:var(--text-3);font-size:11px;margin-top:4px">${h.description||''}</div>
+      ${(h.tags||[]).length?`<div style="margin-top:4px">${h.tags.map(t=>`<span class="tag">${t}</span>`).join('')}</div>`:''}
+      ${(h.matches||[]).map(m=>`<div style="margin-top:6px;background:var(--surface-3);padding:4px 8px;border-radius:3px;font-size:11px">
+        <span style="color:var(--text-3)">@${m.offset}: </span><code style="color:var(--danger)">${(m.matched||'').replace(/</g,'&lt;')}</code>
+      </div>`).join('')}
+    </div>`).join('');
+}
+
+const TACTICS=[
+  {n:'Recon',id:'TA0001'},{n:'Initial Access',id:'TA0003'},{n:'Execution',id:'TA0004'},
+  {n:'Persistence',id:'TA0005'},{n:'Priv Esc',id:'TA0006'},{n:'Def Evasion',id:'TA0007'},
+  {n:'Cred Access',id:'TA0008'},{n:'Discovery',id:'TA0009'},{n:'Lateral Mov',id:'TA0010'},
+  {n:'Collection',id:'TA0011'},{n:'C2',id:'TA0040'},{n:'Exfiltration',id:'TA0010b'},
+  {n:'Impact',id:'TA0040b'},{n:'Resource Dev',id:'TA0002'},
+];
+const TECHS={
+  'TA0001':[{i:'T1595',n:'Active Scanning'},{i:'T1592',n:'Host Info'},{i:'T1590',n:'Network Info'}],
+  'TA0003':[{i:'T1190',n:'Exploit Public App'},{i:'T1566',n:'Phishing'},{i:'T1078',n:'Valid Accounts'},{i:'T1195',n:'Supply Chain'},{i:'T1199',n:'Trusted Relationship'}],
+  'TA0004':[{i:'T1059',n:'Cmd & Scripting'},{i:'T1059.001',n:'PowerShell'},{i:'T1059.003',n:'Cmd Shell'},{i:'T1059.006',n:'Python'},{i:'T1203',n:'Exploit Client'},{i:'T1204',n:'User Execution'},{i:'T1569',n:'System Services'}],
+  'TA0005':[{i:'T1547',n:'Boot Autostart'},{i:'T1547.001',n:'Registry Run'},{i:'T1053.005',n:'Sched Task'},{i:'T1543.003',n:'Win Service'},{i:'T1546.003',n:'WMI Sub'},{i:'T1505',n:'Server Software'},{i:'T1098',n:'Account Manip'}],
+  'TA0006':[{i:'T1548',n:'Abuse Elevation'},{i:'T1134',n:'Token Manip'},{i:'T1068',n:'Exploit Priv Esc'},{i:'T1055',n:'Process Injection'},{i:'T1055.001',n:'DLL Injection'},{i:'T1055.012',n:'Proc Hollowing'}],
+  'TA0007':[{i:'T1070',n:'Indicator Removal'},{i:'T1070.001',n:'Clear Logs'},{i:'T1027',n:'Obfuscation'},{i:'T1027.002',n:'Packing'},{i:'T1036',n:'Masquerading'},{i:'T1140',n:'Deobfuscate'},{i:'T1562',n:'Impair Defenses'},{i:'T1014',n:'Rootkit'},{i:'T1218',n:'LOLBas'}],
+  'TA0008':[{i:'T1003',n:'Cred Dumping'},{i:'T1003.001',n:'LSASS'},{i:'T1003.002',n:'SAM'},{i:'T1110',n:'Brute Force'},{i:'T1555',n:'Cred Stores'},{i:'T1056.001',n:'Keylogging'}],
+  'TA0009':[{i:'T1082',n:'Sys Info'},{i:'T1083',n:'File & Dir'},{i:'T1057',n:'Process Disc'},{i:'T1016',n:'Network Config'},{i:'T1018',n:'Remote Sys Disc'},{i:'T1049',n:'Network Conn'},{i:'T1087',n:'Account Disc'}],
+  'TA0010':[{i:'T1021.001',n:'RDP'},{i:'T1021.002',n:'SMB/Admin$'},{i:'T1021.006',n:'WinRM'},{i:'T1047',n:'WMI'},{i:'T1210',n:'Exploit Remote'}],
+  'TA0011':[{i:'T1560',n:'Archive Data'},{i:'T1560.001',n:'Archive Utility'},{i:'T1005',n:'Local Data'},{i:'T1113',n:'Screen Capture'},{i:'T1074',n:'Stage Data'}],
+  'TA0040':[{i:'T1071.001',n:'Web Protocols'},{i:'T1090',n:'Proxy'},{i:'T1090.003',n:'Multi-hop Proxy'},{i:'T1573',n:'Encrypted Chan'},{i:'T1105',n:'Ingress Transfer'}],
+  'TA0010b':[{i:'T1041',n:'Exfil C2 Chan'},{i:'T1048',n:'Exfil Alt Proto'},{i:'T1052',n:'Exfil Physical'},{i:'T1567',n:'Exfil Web Svc'}],
+  'TA0040b':[{i:'T1486',n:'Data Encrypted'},{i:'T1490',n:'Inhibit Recovery'},{i:'T1489',n:'Service Stop'},{i:'T1496',n:'Resource Hijack'},{i:'T1561',n:'Disk Wipe'}],
+  'TA0002':[{i:'T1583',n:'Acquire Infra'},{i:'T1584',n:'Compromise Infra'},{i:'T1587',n:'Develop Capab'},{i:'T1588',n:'Obtain Capab'}],
+};
+
+function renderAttack(){
+  const el=document.getElementById('attack-matrix');if(!el||el.innerHTML.trim())return;
+  const detected=new Set();
+  if(S.rawData)(S.rawData.match(/\bT\d{4}(?:\.\d{3})?\b/g)||[]).forEach(t=>detected.add(t));
+  S.yaraHits.forEach(h=>(h.tags||[]).forEach(t=>{if(/^T\d{4}/.test(t))detected.add(t);}));
+  let html='';
+  for(const tactic of TACTICS){
+    const techs=TECHS[tactic.id]||[];
+    html+=`<div class="tactic-col"><div class="tactic-header">${tactic.n}</div>`;
+    for(const tech of techs){
+      const hit=detected.has(tech.i);
+      html+=`<div class="technique-cell${hit?' hit-high':''}" onclick="techDetail('${tech.i}','${tech.n}',${hit})" title="${tech.i}">
+        <div class="tech-id">${tech.i}</div><div class="tech-name">${tech.n}</div></div>`;
+    }
+    html+='</div>';
+  }
+  el.innerHTML=html;
+}
+
+function techDetail(id,name,hit){
+  document.getElementById('detail-content').innerHTML=`
+    <h3 style="color:var(--accent);margin-bottom:12px">${id}<br><span style="font-size:15px">${name}</span></h3>
+    ${hit?'<span class="badge badge-red">DÉTECTÉ</span>':'<span class="badge badge-muted">Non détecté</span>'}
+    <div style="margin-top:12px;font-size:12px;color:var(--text-3);line-height:1.6">Technique MITRE ATT&CK</div>
+    <a href="https://attack.mitre.org/techniques/${id.replace('.','/').replace('.','/').substring(0,11)}/" target="_blank"
+       style="color:var(--accent);font-size:12px;display:block;margin-top:8px">🔗 MITRE ATT&CK</a>
+    ${hit?`<div style="margin-top:12px"><button class="btn btn-purple btn-sm" onclick="openAI('chat','Technique ${id} détectée. Explication et remédiation.')">🤖 IA</button></div>`:''}`;
+  document.getElementById('detail-panel').classList.add('open');
+}
+
+async function runAttribution(){
+  const el=document.getElementById('attribution-container');
+  if(el)el.innerHTML='<div class="empty"><span class="loader"></span> Analyse…</div>';
+  try{
+    const r=await fetch(`/api/attribution/${S.uuid}`);const d=await r.json();
+    if(!d.ok){if(el)el.innerHTML=`<div class="empty">${d.error}</div>`;return;}
+    if(el)el.innerHTML=!d.results.length?'<div class="empty">Aucune correspondance APT significative</div>':
+      d.results.slice(0,10).map((apt,i)=>{
+        const col=i===0?'var(--danger)':i===1?'var(--warning)':i===2?'var(--success)':'var(--border)';
+        return`<div class="apt-card rank-${i<3?i+1:0}">
+          <div class="apt-confidence" style="color:${col}">${apt.confidence}%</div>
+          <div style="font-size:14px;font-weight:700">${apt.flag} ${apt.name}</div>
+          <div style="color:var(--text-3);font-size:11px;margin-top:2px">${apt.origin} • ${(apt.aliases||[]).slice(0,3).join(', ')}</div>
+          <div style="font-size:11px;margin-top:6px">${apt.description||''}</div>
+          <div class="confidence-bar"><div class="confidence-fill" style="width:${apt.confidence}%;background:${col}"></div></div>
+          ${apt.matched_ttps.length?`<div style="margin-top:8px"><span style="color:var(--text-3);font-size:10px">TTPs: </span>${apt.matched_ttps.map(t=>`<span class="tag" style="color:var(--accent)">${t}</span>`).join('')}</div>`:''}
+          ${apt.matched_tools.length?`<div style="margin-top:4px"><span style="color:var(--text-3);font-size:10px">Outils: </span>${apt.matched_tools.map(t=>`<span class="tag" style="color:var(--danger)">${t}</span>`).join('')}</div>`:''}
+        </div>`;
+      }).join('');
+    document.getElementById('sidebar-apt').innerHTML=d.results.length
+      ?`<div style="font-size:12px">${d.results[0].flag} <strong>${d.results[0].name}</strong> <span class="badge badge-red">${d.results[0].confidence}%</span></div>`
+      :'<span style="color:var(--text-3);font-size:11px">Aucune correspondance</span>';
+  }catch(e){if(el)el.innerHTML=`<div class="empty">Erreur: ${e.message}</div>`;}
+}
+
+async function runBehavioral(){
+  try{
+    const r=await fetch(`/api/behavioral/${S.uuid}`);const d=await r.json();
+    if(!d.ok)return;
+    const score=d.score,reasons=d.reasons||[];
+    document.getElementById('beh-score-val').textContent=score;
+    document.getElementById('beh-score-bar').style.width=score+'%';
+    const col=score>=70?'var(--danger)':score>=40?'var(--warning)':'var(--success)';
+    document.getElementById('beh-score-bar').style.background=col;
+    const el=document.getElementById('behavioral-container');if(!el)return;
+    el.innerHTML=`<div class="vcard" style="margin-bottom:16px;border-color:${col}">
+      <div style="display:flex;align-items:center;gap:16px">
+        <div style="font-family:'Hanken Grotesk',sans-serif;font-size:48px;font-weight:700;color:${col}">${score}</div>
+        <div><div style="font-size:14px;font-weight:600">Score Comportemental</div>
+        <div style="color:var(--text-3);font-size:12px">Analyse statistique des anomalies</div>
+        <div class="confidence-bar" style="width:200px;margin-top:6px"><div class="confidence-fill" style="width:${score}%;background:${col}"></div></div></div>
+      </div></div>
+      <div class="vcard"><h3>Contributions</h3>
+      <table style="width:100%;margin-top:8px">
+        ${reasons.length?reasons.map(r=>`<tr><td style="padding:5px 0;font-size:12px">${r.description}</td><td style="text-align:right;color:var(--warning);font-weight:700">+${r.points}</td></tr>`).join('')
+        :'<tr><td class="empty" colspan="2">Aucune anomalie détectée</td></tr>'}
+      </table></div>`;
+  }catch(e){}
+}
+
+async function loadHuntQueries(){
+  try{const r=await fetch('/api/hunt/queries');const d=await r.json();if(d.ok){S.huntQueries=d.queries;renderHunt();}}catch(e){}
+}
+function filterHunt(){
+  const q=document.getElementById('hunt-q').value;
+  const t=document.getElementById('hunt-tactic').value;
+  const p=document.getElementById('hunt-plat').value;
+  renderHunt(S.huntQueries.filter(hq=>{
+    return(!q||(hq.name+hq.description).toLowerCase().includes(q.toLowerCase()))
+      &&(!t||hq.tactic===t)&&(!p||hq.platform===p||hq.platform==='all');
+  }));
+}
+function renderHunt(qs){
+  const el=document.getElementById('hunt-container');if(!el)return;
+  const queries=qs||S.huntQueries;
+  if(!queries.length){el.innerHTML='<div class="empty">Aucune query</div>';return;}
+  const tc={persistence:'var(--warning)',execution:'var(--accent)',discovery:'var(--success)',
+    exfiltration:'var(--danger)','lateral-movement':'var(--danger)',
+    'defense-evasion':'var(--success)','credential-access':'var(--danger)',impact:'var(--danger)'};
+  el.innerHTML=queries.map(q=>`<div class="vcard" style="margin-bottom:8px;border-left:3px solid ${tc[q.tactic]||'var(--border)'}">
+    <div style="display:flex;align-items:center;justify-content:space-between">
+      <div><strong>${q.name}</strong> <span class="badge badge-muted">${q.tactic}</span> <span class="badge badge-blue">${q.platform||'all'}</span></div>
+      <button class="hunt-btn" onclick="applyHunt(${JSON.stringify(q.pattern).replace(/"/g,'&quot;')})">▶ Appliquer</button>
+    </div>
+    <div style="color:var(--text-3);font-size:11px;margin-top:4px">${q.description||''}</div>
+    <div style="margin-top:6px;background:var(--surface-3);padding:4px 8px;border-radius:3px;font-size:11px;font-family:'Helvetica',monospace;color:var(--accent)">${(q.pattern||'').substring(0,100)}</div>
+  </div>`).join('');
+}
+function applyHunt(pattern){
+  if(!S.rawData){alert('Données non chargées');return;}
+  try{
+    const re=new RegExp(pattern,'gi');
+    const matches=[...S.rawData.matchAll(re)].slice(0,50);
+    if(!matches.length){alert('Aucune correspondance');return;}
+    const results=matches.map(m=>{const ctx=S.rawData.substring(Math.max(0,m.index-60),m.index+pattern.length+80);return`• …${ctx.replace(/</g,'&lt;').substring(0,160)}…`;}).join('\n');
+    const w=window.open('','_blank','width=900,height=600');
+    w.document.write(`<html><body style="background:var(--bg,#eeece6);color:var(--text-1,#0e0d0b);font-family:monospace;padding:20px">
+      <h2>Hunt Results (${matches.length} correspondances)</h2>
+      <pre style="white-space:pre-wrap;font-size:12px">${results}</pre></body></html>`);
+  }catch(e){alert('Pattern invalide: '+e.message);}
+}
+
+async function submitNote(){
+  const content=document.getElementById('note-content').value.trim();
+  const tag=document.getElementById('note-tag').value;
+  if(!content){alert('Contenu vide');return;}
+  try{
+    const r=await fetch('/api/note',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({machine_id:S.id,content,tag})});
+    const d=await r.json();
+    if(d.ok){
+      document.getElementById('note-content').value='';
+      const tc={observation:'badge-blue',ioc:'badge-red',action:'badge-green',hypothesis:'badge-purple',recommendation:'badge-cyan'};
+      const div=document.createElement('div');div.className='vcard';div.style.marginBottom='8px';
+      div.innerHTML=`<div style="display:flex;justify-content:space-between"><span class="badge ${tc[tag]||'badge-muted'}">${tag}</span>
+        <span style="color:var(--text-3);font-size:10px">${d.author} • ${new Date().toLocaleString()}</span></div>
+        <div style="margin-top:8px;font-size:12px;line-height:1.6">${content.replace(/</g,'&lt;')}</div>`;
+      const c=document.getElementById('notes-container');
+      const empty=c.querySelector('.empty');if(empty)empty.remove();
+      c.insertBefore(div,c.firstChild);
+    }else alert('Erreur: '+d.error);
+  }catch(e){alert('Erreur: '+e.message);}
+}
+
+async function sandbox(hash){
+  if(!confirm(`Soumettre ${hash.substring(0,16)}… à VirusTotal?`))return;
+  try{
+    const r=await fetch('/api/sandbox/submit',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({hash,sandbox:'virustotal'})});
+    const d=await r.json();
+    if(d.ok)alert(`VT: ${d.verdict==='malicious'?'🔴 MALVEILLANT '+d.malicious+'/'+d.total:d.verdict==='not_found'?'⚪ Inconnu':'🟢 CLEAN'}\nRapport: ${d.report_url||''}`);
+    else alert('Erreur: '+d.error);
+  }catch(e){alert('Erreur: '+e.message);}
+}
+
+let aiOpen=false;
+function toggleAI(){aiOpen=!aiOpen;document.getElementById('ai-panel').classList.toggle('open',aiOpen);}
+function openAI(mode,q){
+  if(!aiOpen)toggleAI();
+  const modeMap={triage:0,chat:1,rapport:2};
+  const btns=document.querySelectorAll('.mode-btn');
+  const idx=modeMap[mode]||0;
+  if(btns[idx])setAIMode(mode,btns[idx]);
+  if(q&&mode==='chat'){document.getElementById('ai-question').value=q;setTimeout(sendAI,80);}
+  else if(mode==='triage'||mode==='rapport')setTimeout(sendAI,80);
+}
+function setAIMode(mode,btn){
+  S.aiMode=mode;
+  document.querySelectorAll('.mode-btn').forEach(b=>b.classList.remove('active'));
+  if(btn)btn.classList.add('active');
+  const help=document.getElementById('ai-help');
+  const chat=document.getElementById('ai-chat-input');
+  const dl=document.getElementById('ai-dl');
+  if(mode==='chat'){help.style.display='none';chat.style.display='';}
+  else{help.textContent=mode==='triage'?'Mode Triage : analyse automatique':'Mode Rapport : génère rapport complet';help.style.display='';chat.style.display='none';}
+  dl.style.display=mode==='rapport'?'flex':'none';
+}
+async function sendAI(){
+  const q=S.aiMode==='chat'?document.getElementById('ai-question').value.trim():'';
+  if(S.aiMode==='chat'&&!q)return;
+  const msgs=document.getElementById('ai-messages');
+  if(q)msgs.innerHTML+=`<div class="ai-msg user">${q.replace(/</g,'&lt;')}</div>`;
+  const ld=document.createElement('div');ld.className='ai-msg loading';
+  ld.textContent={triage:'⚡ Triage en cours…',rapport:'📄 Génération rapport…',chat:'🤔 Analyse…'}[S.aiMode];
+  msgs.appendChild(ld);msgs.scrollTop=99999;
+  document.getElementById('ai-question').value='';
+  const ctx=document.querySelector('.view.active')?.innerText?.substring(0,2000)||'';
+  try{
+    const r=await fetch(`/api/ai/${S.uuid}`,{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({mode:S.aiMode,question:q,context:ctx})});
+    const d=await r.json();ld.remove();
+    if(d.ok){
+      const div=document.createElement('div');div.className='ai-msg assistant';div.textContent=d.response;
+      msgs.appendChild(div);
+      if(S.aiMode==='rapport'){S.lastReport=d.response;document.getElementById('ai-dl').style.display='flex';}
+    }else msgs.innerHTML+=`<div class="ai-msg" style="color:var(--danger)">❌ ${d.error}</div>`;
+  }catch(e){ld.remove();msgs.innerHTML+=`<div class="ai-msg" style="color:var(--danger)">❌ ${e.message}</div>`;}
+  msgs.scrollTop=99999;
+}
+function dlReport(fmt){
+  if(!S.lastReport)return;
+  let content=S.lastReport,type='text/markdown',ext='md';
+  if(fmt==='html'){
+    content='<!DOCTYPE html><html><head><meta charset="UTF-8"><style>body{font-family:sans-serif;max-width:900px;margin:40px auto;line-height:1.6}</style></head><body>'+
+      S.lastReport.replace(/^# (.+)/gm,'<h1>$1</h1>').replace(/^## (.+)/gm,'<h2>$2</h2>').replace(/^### (.+)/gm,'<h3>$3</h3>')
+      .replace(/\*\*(.*?)\*\*/g,'<strong>$1</strong>').replace(/\n/g,'<br>')+'</body></html>';
+    type='text/html';ext='html';
+  }
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([content],{type}));
+  a.download=`titan_rapport_${S.uuid.substring(0,8)}.${ext}`;a.click();
+}
+</script>
+{% endblock %}

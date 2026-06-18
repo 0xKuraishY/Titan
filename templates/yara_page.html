@@ -1,0 +1,200 @@
+{% extends "base.html" %}
+{% block title %}YARA Engine{% endblock %}
+
+{% block content %}
+<div style="display: flex; height: 100%; overflow: hidden; margin: -24px; gap: 0;">
+
+    <!-- Left panel: rules list -->
+    <div style="width: 260px; background: var(--surface); border-right: 1px solid var(--border); display: flex; flex-direction: column; flex-shrink: 0;">
+        <!-- Stats -->
+        <div style="padding: 14px 16px; border-bottom: 1px solid var(--border);">
+            <div style="font-family: 'Hanken Grotesk', sans-serif; font-size: 18px; font-weight: 800; color: var(--text-1); letter-spacing: 0.04em; text-transform: none; margin-bottom: 12px;">YARA Engine</div>
+            <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; margin-bottom: 12px;">
+                <div style="background: var(--bg); border: 1px solid var(--border); padding: 8px; text-align: center;">
+                    <div style="font-family: 'Hanken Grotesk', sans-serif; font-weight: 700; font-size: 20px; color: var(--accent);" id="st">{{ rules|length }}</div>
+                    <div style="font-family: 'Helvetica', monospace; font-size: 8px; color: var(--text-3); text-transform: none; letter-spacing: 0.1em;">Total</div>
+                </div>
+                <div style="background: var(--bg); border: 1px solid var(--border); padding: 8px; text-align: center;">
+                    <div style="font-family: 'Hanken Grotesk', sans-serif; font-weight: 700; font-size: 20px; color: var(--success);" id="sa">{{ rules|selectattr('is_active')|list|length }}</div>
+                    <div style="font-family: 'Helvetica', monospace; font-size: 8px; color: var(--text-3); text-transform: none; letter-spacing: 0.1em;">{{ 'Active' if lang=='en' else 'Actives' }}</div>
+                </div>
+                <div style="background: var(--bg); border: 1px solid var(--border); padding: 8px; text-align: center;">
+                    <div style="font-family: 'Hanken Grotesk', sans-serif; font-weight: 700; font-size: 20px; color: var(--danger);" id="sh">{{ rules|sum(attribute='hit_count') }}</div>
+                    <div style="font-family: 'Helvetica', monospace; font-size: 8px; color: var(--text-3); text-transform: none; letter-spacing: 0.1em;">Hits</div>
+                </div>
+            </div>
+            <input id="rule-filter" oninput="filterRules(this.value)" class="form-input mono" style="font-size: 11px;" placeholder="{{ 'Filter rules…' if lang=='en' else 'Filtrer les règles…' }}">
+        </div>
+
+        <div id="rules-list" style="flex: 1; overflow-y: auto;"></div>
+
+        <div style="padding: 10px; border-top: 1px solid var(--border);">
+            <button onclick="newRule()" class="btn btn-primary btn-block">
+                <i class="fa-solid fa-plus"></i>
+                {{ 'New rule' if lang=='en' else 'Nouvelle règle' }}
+            </button>
+        </div>
+    </div>
+
+    <!-- Main editor -->
+    <div style="flex: 1; display: flex; flex-direction: column; overflow: hidden; background: var(--bg);">
+        <!-- Toolbar -->
+        <div style="height: 46px; background: var(--surface); border-bottom: 1px solid var(--border); display: flex; align-items: center; padding: 0 14px; gap: 10px; flex-shrink: 0;">
+            <i class="fa-solid fa-file-code" style="color: var(--text-3); font-size: 12px;"></i>
+            <span id="ed-title" class="mono" style="font-size: 11px; color: var(--text-2);">{{ 'Select a rule' if lang=='en' else 'Sélectionner une règle' }}</span>
+            <div style="flex: 1;"></div>
+            <button id="save-btn" onclick="saveRule()" style="display: none;" class="btn btn-primary btn-sm">
+                <i class="fa-solid fa-floppy-disk"></i> {{ 'Save' if lang=='en' else 'Sauvegarder' }}
+            </button>
+            <button id="tog-btn" onclick="toggleRule()" style="display: none;" class="btn btn-ghost btn-sm">
+                <i class="fa-solid fa-toggle-on"></i> {{ 'Toggle' if lang=='en' else 'Activer/Désactiver' }}
+            </button>
+            <button id="del-btn" onclick="deleteRule()" style="display: none;" class="btn btn-danger btn-sm">
+                <i class="fa-solid fa-trash"></i>
+            </button>
+        </div>
+
+        <!-- Meta fields -->
+        <div style="background: var(--surface); border-bottom: 1px solid var(--border); padding: 12px 14px; flex-shrink: 0;">
+            <div style="display: grid; grid-template-columns: 3fr 1.5fr 3fr 2fr; gap: 10px;">
+                <div class="form-group">
+                    <label class="form-label">{{ 'Rule name' if lang=='en' else 'Nom de la règle' }}</label>
+                    <input id="fn" class="form-input mono" style="font-size: 11px;" placeholder="DetectMimikatz">
+                </div>
+                <div class="form-group">
+                    <label class="form-label">{{ 'Severity' if lang=='en' else 'Sévérité' }}</label>
+                    <select id="fs" class="form-input">
+                        <option value="critical">Critical</option>
+                        <option value="high" selected>High</option>
+                        <option value="medium">Medium</option>
+                        <option value="low">Low</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label class="form-label">{{ 'Description' }}</label>
+                    <input id="fd" class="form-input" placeholder="{{ 'Detects…' if lang=='en' else 'Détecte…' }}">
+                </div>
+                <div class="form-group">
+                    <label class="form-label">Tags</label>
+                    <input id="ft" class="form-input mono" style="font-size: 11px;" placeholder="apt, lateral-move">
+                </div>
+            </div>
+        </div>
+
+        <!-- Editor -->
+        <div style="flex: 1; overflow: hidden; position: relative;">
+            <textarea id="yara-editor" class="mono" spellcheck="false"
+                style="width: 100%; height: 100%; background: var(--bg); border: none; outline: none; padding: 16px; font-size: 12.5px; line-height: 1.7; color: var(--text-1); resize: none; tab-size: 4;"
+                placeholder="{{ 'Select or create a rule…' if lang=='en' else 'Sélectionner ou créer une règle…' }}"></textarea>
+        </div>
+
+        <!-- Status bar -->
+        <div style="height: 26px; background: var(--surface); border-top: 1px solid var(--border); display: flex; align-items: center; padding: 0 14px; gap: 20px;">
+            <span class="mono" style="font-size: 10px; color: var(--text-3);">Tab = 4 {{ 'spaces' if lang=='en' else 'espaces' }}</span>
+            <span class="mono" style="font-size: 10px; color: var(--text-3);">Ctrl+S = {{ 'Save' if lang=='en' else 'Sauvegarder' }}</span>
+            <span id="syntax-status" class="mono" style="font-size: 10px; color: var(--success);">✓ {{ 'Ready' if lang=='en' else 'Prêt' }}</span>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+let rules = [], cur = null, isNew = false;
+const sevCls = { critical: 'badge-critical', high: 'badge-high', medium: 'badge-medium', low: 'badge-low' };
+
+async function load() {
+    const r = await fetch('/api/yara/rules');
+    const d = await r.json();
+    if (d.ok) { rules = d.rules; render(); }
+}
+
+function render(list) {
+    const q = list || rules;
+    document.getElementById('rules-list').innerHTML = q.map(r => {
+        const active = cur === r.id;
+        return `<div onclick="sel(${r.id})" style="padding:10px 16px;cursor:pointer;border-left:2px solid ${active ? 'var(--accent)' : 'transparent'};background:${active ? 'var(--surface-2)' : 'transparent'};transition:all .1s;" onmouseover="if(${r.id}!==cur)this.style.background='var(--bg)'" onmouseout="if(${r.id}!==cur)this.style.background='transparent'">
+            <div class="mono" style="font-size:11px;font-weight:600;color:${r.is_active ? 'var(--text-1)' : 'var(--text-3)'};${r.is_active ? '' : 'text-decoration:line-through;'}margin-bottom:5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${r.name}</div>
+            <div style="display:flex;align-items:center;gap:6px;">
+                <span class="badge ${sevCls[r.severity] || 'badge-low'}">${(r.severity || 'low').toUpperCase()}</span>
+                ${r.hit_count ? `<span class="mono" style="font-size:9px;color:var(--danger);">⚡${r.hit_count}</span>` : ''}
+                ${!r.is_active ? `<span style="font-size:9px;color:var(--text-3);">off</span>` : ''}
+            </div>
+        </div>`;
+    }).join('');
+}
+
+function filterRules(q) {
+    if (!q) { render(); return; }
+    const ql = q.toLowerCase();
+    render(rules.filter(r => r.name.toLowerCase().includes(ql) || (r.description || '').toLowerCase().includes(ql)));
+}
+
+function sel(id) {
+    cur = id; isNew = false;
+    const r = rules.find(x => x.id === id);
+    if (!r) return;
+    document.getElementById('ed-title').textContent = r.name;
+    document.getElementById('fn').value = r.name;
+    document.getElementById('fs').value = r.severity || 'high';
+    document.getElementById('fd').value = r.description || '';
+    document.getElementById('ft').value = (r.tags || []).join(', ');
+    document.getElementById('yara-editor').value = r.content || '';
+    ['save-btn', 'tog-btn', 'del-btn'].forEach(i => document.getElementById(i).style.display = 'inline-flex');
+    render();
+}
+
+function newRule() {
+    isNew = true; cur = null;
+    document.getElementById('ed-title').textContent = '{{ "New rule" if lang=="en" else "Nouvelle règle" }}';
+    ['fn', 'fd', 'ft'].forEach(i => document.getElementById(i).value = '');
+    document.getElementById('fs').value = 'high';
+    document.getElementById('yara-editor').value = 'rule NouvelleRegle {\n    meta:\n        description = "Description"\n        severity = "high"\n    strings:\n        $s1 = "chaine_a_detecter" nocase\n    condition:\n        any of them\n}';
+    document.getElementById('save-btn').style.display = 'inline-flex';
+    ['tog-btn', 'del-btn'].forEach(i => document.getElementById(i).style.display = 'none');
+    document.getElementById('fn').focus();
+    render();
+}
+
+async function saveRule() {
+    const name = document.getElementById('fn').value.trim();
+    if (!name) { alert('{{ "Name required" if lang=="en" else "Nom requis" }}'); return; }
+    const p = { name, severity: document.getElementById('fs').value, description: document.getElementById('fd').value, tags: document.getElementById('ft').value.split(',').map(t => t.trim()).filter(Boolean), content: document.getElementById('yara-editor').value };
+    const r = await fetch('/api/yara/rules', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(p) });
+    const d = await r.json();
+    if (d.ok) { await load(); if (d.id) sel(d.id); }
+    else alert('{{ "Error:" if lang=="en" else "Erreur :" }} ' + d.error);
+}
+
+async function toggleRule() {
+    if (!cur) return;
+    const r = await fetch(`/api/yara/rules/${cur}/toggle`, { method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}' });
+    const d = await r.json();
+    if (d.ok) { await load(); sel(cur); }
+}
+
+async function deleteRule() {
+    if (!cur || !confirm('{{ "Delete this rule?" if lang=="en" else "Supprimer cette règle ?" }}')) return;
+    const r = await fetch(`/api/yara/rules/${cur}`, { method: 'DELETE' });
+    const d = await r.json();
+    if (d.ok) {
+        cur = null;
+        ['save-btn', 'tog-btn', 'del-btn'].forEach(i => document.getElementById(i).style.display = 'none');
+        document.getElementById('yara-editor').value = '';
+        document.getElementById('ed-title').textContent = '{{ "Select a rule" if lang=="en" else "Sélectionner une règle" }}';
+        await load();
+    }
+}
+
+document.addEventListener('keydown', e => { if (e.ctrlKey && e.key === 's') { e.preventDefault(); saveRule(); } });
+document.getElementById('yara-editor').addEventListener('keydown', e => {
+    if (e.key === 'Tab') {
+        e.preventDefault();
+        const s = e.target.selectionStart;
+        e.target.value = e.target.value.substring(0, s) + '    ' + e.target.value.substring(s);
+        e.target.selectionStart = e.target.selectionEnd = s + 4;
+    }
+});
+load();
+</script>
+{% endblock %}

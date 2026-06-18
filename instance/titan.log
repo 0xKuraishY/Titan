@@ -1,0 +1,100 @@
+[2026-05-25 18:56:28,404] INFO app: app.py: syntax OK
+[2026-05-25 18:56:28,407] WARNING app: APScheduler non installé — pull manuel uniquement
+[2026-05-25 18:56:28,407] INFO app: TITAN V3 started
+[2026-05-25 18:57:21,853] INFO app: app.py: syntax OK
+[2026-05-25 18:57:21,854] WARNING app: APScheduler non installé — pull manuel uniquement
+[2026-05-25 18:57:21,854] INFO app: TITAN V3 started
+[2026-05-25 18:57:38,489] INFO app: LOGIN OK: antoine from 192.168.1.124
+[2026-05-25 18:58:07,053] INFO app: app.py: syntax OK
+[2026-05-25 18:58:07,054] WARNING app: APScheduler non installé — pull manuel uniquement
+[2026-05-25 18:58:07,054] INFO app: TITAN V3 started
+[2026-05-25 18:58:25,763] INFO app: UPLOAD: machine 1d925b2a-45d7-433b-b3e6-1e622c178d04 by antoine
+[2026-05-25 19:00:00,332] INFO app: app.py: syntax OK
+[2026-05-25 19:00:00,333] WARNING app: APScheduler non installé — pull manuel uniquement
+[2026-05-25 19:00:00,333] INFO app: TITAN V3 started
+[2026-05-25 19:00:04,065] INFO app: UPLOAD: machine a94c679a-f852-44b5-884b-26bf7797e09d by antoine
+[2026-05-25 19:02:46,358] INFO app: app.py: syntax OK
+[2026-05-25 19:02:46,359] WARNING app: APScheduler non installé — pull manuel uniquement
+[2026-05-25 19:02:46,359] INFO app: TITAN V3 started
+[2026-05-25 19:07:25,241] INFO app: app.py: syntax OK
+[2026-05-25 19:07:25,242] WARNING app: APScheduler non installé — pull manuel uniquement
+[2026-05-25 19:07:25,242] INFO app: TITAN V3 started
+[2026-05-25 20:53:08,612] INFO app: app.py: syntax OK
+[2026-05-25 20:53:08,612] WARNING app: APScheduler non installé — pull manuel uniquement
+[2026-05-25 20:53:08,613] INFO app: TITAN V3 started
+[2026-05-25 21:23:04,092] INFO app: app.py: syntax OK
+[2026-05-25 21:23:04,093] WARNING app: APScheduler non installé — pull manuel uniquement
+[2026-05-25 21:23:04,093] INFO app: TITAN V3 started
+[2026-05-25 21:30:04,988] INFO app: LOGIN OK: antoine from 192.168.1.36
+[2026-05-25 23:49:48,592] INFO app: app.py: syntax OK
+[2026-05-25 23:49:48,593] WARNING app: APScheduler non installé — pull manuel uniquement
+[2026-05-25 23:49:48,593] INFO app: TITAN V3 started
+[2026-05-27 21:03:33,862] INFO app: app.py: syntax OK
+[2026-05-27 21:03:33,862] WARNING app: APScheduler non installé — pull manuel uniquement
+[2026-05-27 21:03:33,863] INFO app: TITAN V3 started
+[2026-05-27 21:04:39,696] INFO app: LOGIN OK: antoine from 127.0.0.1
+[2026-05-28 21:45:31,041] INFO app: app.py: syntax OK
+[2026-05-28 21:45:31,042] WARNING app: APScheduler non installé — pull manuel uniquement
+[2026-05-28 21:45:31,042] INFO app: TITAN V3 started
+[2026-05-28 21:45:54,394] INFO app: LOGIN OK: antoine from 127.0.0.1
+[2026-06-02 00:33:49,351] INFO app: app.py: syntax OK
+[2026-06-02 00:33:49,353] WARNING app: APScheduler non installé — pull manuel uniquement
+[2026-06-02 00:33:49,353] INFO app: TITAN V3 started
+[2026-06-03 23:26:14,928] INFO app: app.py: syntax OK
+[2026-06-03 23:26:14,928] WARNING app: APScheduler non installé — pull manuel uniquement
+[2026-06-03 23:26:14,928] INFO app: TITAN V3 started
+[2026-06-03 23:58:29,276] INFO app: app.py: syntax OK
+[2026-06-03 23:58:29,277] WARNING app: APScheduler non installé — pull manuel uniquement
+[2026-06-03 23:58:29,277] INFO app: TITAN V3 started
+[2026-06-04 00:04:45,117] INFO app: app.py: syntax OK
+[2026-06-04 00:04:45,118] WARNING app: APScheduler non installé — pull manuel uniquement
+[2026-06-04 00:04:45,118] INFO app: TITAN V3 started
+[2026-06-04 00:15:04,564] INFO app: LOGIN OK: test1 from 192.168.1.89
+[2026-06-04 00:15:55,135] WARNING app: LOGIN FAILED: test1 from 192.168.1.89
+[2026-06-04 00:16:01,182] WARNING app: LOGIN FAILED: antoine from 192.168.1.89
+[2026-06-04 00:16:05,096] INFO app: LOGIN OK: antoine from 192.168.1.89
+[2026-06-04 00:16:29,287] WARNING app: LOGIN FAILED: test1 from 192.168.1.89
+[2026-06-04 00:16:39,445] WARNING app: LOGIN FAILED: test1 from 192.168.1.89
+[2026-06-04 00:16:49,836] INFO app: LOGIN OK: antoine from 192.168.1.89
+[2026-06-04 00:18:16,669] INFO app: LOGIN OK: louis from 192.168.1.89
+[2026-06-04 00:22:16,595] INFO app: app.py: syntax OK
+[2026-06-04 00:22:16,596] WARNING app: APScheduler non installé — pull manuel uniquement
+[2026-06-04 00:22:16,597] INFO app: TITAN V3 started
+[2026-06-04 00:23:35,499] INFO app: app.py: syntax OK
+[2026-06-04 00:23:35,500] WARNING app: APScheduler non installé — pull manuel uniquement
+[2026-06-04 00:23:35,501] INFO app: TITAN V3 started
+[2026-06-04 00:27:47,368] INFO app: LOGIN OK: antoine from 192.168.1.89
+[2026-06-04 00:49:28,674] INFO app: app.py: syntax OK
+[2026-06-04 00:49:28,674] WARNING app: APScheduler non installé — pull manuel uniquement
+[2026-06-04 00:49:28,675] INFO app: TITAN V3 started
+[2026-06-04 00:51:41,412] WARNING app: LOGIN FAILED: antoine from 172.20.10.6
+[2026-06-04 00:51:48,971] INFO app: LOGIN OK: antoine from 172.20.10.6
+[2026-06-04 00:53:45,472] INFO app: LOGIN OK: test from 172.20.10.6
+[2026-06-04 00:54:23,686] INFO app: LOGIN OK: antoine from 172.20.10.6
+[2026-06-04 00:54:38,275] INFO app: LOGIN OK: test from 172.20.10.6
+[2026-06-04 00:58:57,552] INFO app: app.py: syntax OK
+[2026-06-04 00:58:57,553] WARNING app: APScheduler non installé — pull manuel uniquement
+[2026-06-04 00:58:57,554] INFO app: TITAN V3 started
+[2026-06-04 01:01:06,412] INFO app: app.py: syntax OK
+[2026-06-04 01:01:06,413] WARNING app: APScheduler non installé — pull manuel uniquement
+[2026-06-04 01:01:06,413] INFO app: TITAN V3 started
+[2026-06-04 01:01:18,860] INFO app: LOGIN OK: antoine from 172.20.10.6
+[2026-06-04 01:10:19,808] INFO app: LOGIN OK: test from 172.20.10.6
+[2026-06-04 01:12:11,955] INFO app: app.py: syntax OK
+[2026-06-04 01:12:11,956] WARNING app: APScheduler non installé — pull manuel uniquement
+[2026-06-04 01:12:11,956] INFO app: TITAN V3 started
+[2026-06-04 01:12:33,837] INFO app: LOGIN OK: antoine from 192.168.1.89
+[2026-06-04 01:17:38,650] ERROR app: Upload error: 'analyzed_by' is an invalid keyword argument for Machine
+[2026-06-04 01:17:54,639] ERROR app: Upload error: 'analyzed_by' is an invalid keyword argument for Machine
+[2026-06-04 01:30:43,049] INFO app: app.py: syntax OK
+[2026-06-04 01:30:43,050] WARNING app: APScheduler non installé — pull manuel uniquement
+[2026-06-04 01:30:43,050] INFO app: TITAN V3 started
+[2026-06-04 01:30:59,867] INFO app: LOGIN OK: antoine from 192.168.1.89
+[2026-06-04 01:31:22,567] INFO app: UPLOAD: machine 539b54bd-94d7-4ef9-bfc7-1c26d1d80420 by antoine
+[2026-06-04 01:34:30,341] INFO app: LOGIN OK: antoine from 192.168.1.89
+[2026-06-04 13:21:42,724] INFO app: app.py: syntax OK
+[2026-06-04 13:21:42,725] WARNING app: APScheduler non installé — pull manuel uniquement
+[2026-06-04 13:21:42,725] INFO app: TITAN V3 started
+[2026-06-18 17:56:50,002] INFO app: app.py: syntax OK
+[2026-06-18 17:56:50,003] WARNING app: APScheduler non installé — pull manuel uniquement
+[2026-06-18 17:56:50,004] INFO app: TITAN V3 started

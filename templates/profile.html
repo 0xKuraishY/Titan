@@ -1,0 +1,95 @@
+{% extends "base.html" %}
+{% block title %}{{ 'Profile' if lang=='en' else 'Profil' }}{% endblock %}
+
+{% block content %}
+<div>
+    <div class="page-header">
+        <div class="page-title">{{ 'Profile' if lang=='en' else 'Profil' }}</div>
+    </div>
+
+    <!-- User header -->
+    <div class="card" style="padding: 20px; margin-bottom: 16px; display: flex; align-items: center; gap: 20px;">
+        <div style="position: relative; flex-shrink: 0;">
+            <img src="{{ url_for('static', filename='img/avatars/' + user.profile_pic) }}"
+                onerror="this.src='{{ url_for('static', filename='img/avatars/default.png') }}'"
+                style="width: 72px; height: 72px; border-radius: 2px; border: 1px solid var(--border); object-fit: cover;">
+            <div style="position:absolute;inset:0;background:rgba(0,0,0,0.5);opacity:0;display:flex;align-items:center;justify-content:center;cursor:pointer;transition:opacity .2s;"
+                onmouseover="this.style.opacity='1'" onmouseout="this.style.opacity='0'">
+                <i class="fa-solid fa-camera" style="color:white;font-size:14px;"></i>
+            </div>
+            <form action="/profile" method="POST" enctype="multipart/form-data" style="position:absolute;inset:0;cursor:pointer;">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <input type="file" name="avatar" style="width:100%;height:100%;opacity:0;cursor:pointer;" onchange="this.form.submit()">
+            </form>
+        </div>
+        <div style="flex: 1;">
+            <div style="font-family:'Hanken Grotesk',sans-serif;font-size:26px;font-weight:800;color:var(--text-1);letter-spacing:0.02em;">{{ user.username }}</div>
+            <div style="display:flex;align-items:center;gap:10px;margin-top:6px;">
+                <span class="tag" style="font-size:10px;text-transform: none;">{{ user.role }}</span>
+                <span class="mono" style="font-size:10px;color:var(--text-3);">ID: #{{ user.id }}</span>
+            </div>
+        </div>
+        <div style="text-align:right;">
+            <div class="section-label" style="margin-bottom:6px;">{{ 'Security status' if lang=='en' else 'État sécurité' }}</div>
+            {% if user.is_2fa_enabled %}
+            <div style="display:flex;align-items:center;gap:7px;color:var(--success);font-weight:700;font-size:14px;font-family:'Hanken Grotesk',sans-serif;letter-spacing:0.04em;text-transform: none;">
+                <i class="fa-solid fa-shield-check"></i> {{ 'Optimal' if lang=='en' else 'Optimal' }}
+            </div>
+            {% else %}
+            <div style="display:flex;align-items:center;gap:7px;color:var(--warning);font-weight:700;font-size:14px;font-family:'Hanken Grotesk',sans-serif;letter-spacing:0.04em;text-transform: none;">
+                <i class="fa-solid fa-shield-exclamation"></i> {{ 'Weak' if lang=='en' else 'Faible' }}
+            </div>
+            {% endif %}
+        </div>
+    </div>
+
+    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 14px;">
+        <!-- Password -->
+        <div class="card">
+            <div class="card-header">
+                <div class="card-title"><i class="fa-solid fa-key" style="margin-right:8px;color:var(--text-3);font-size:11px;"></i>{{ 'Password' if lang=='en' else 'Mot de passe' }}</div>
+            </div>
+            <div class="card-body" style="display:flex;flex-direction:column;gap:12px;">
+                <p style="font-size:12px;color:var(--text-2);line-height:1.6;">{{ 'Change your password regularly. Use a complex passphrase for maximum security.' if lang=='en' else 'Modifiez votre mot de passe régulièrement. Utilisez une phrase secrète complexe.' }}</p>
+                <a href="{{ url_for('change_password') }}" class="btn btn-ghost btn-block">
+                    {{ 'Change password' if lang=='en' else 'Modifier le mot de passe' }}
+                </a>
+            </div>
+        </div>
+
+        <!-- 2FA -->
+        <div class="card">
+            <div class="card-header">
+                <div class="card-title"><i class="fa-solid fa-mobile-screen-button" style="margin-right:8px;color:var(--text-3);font-size:11px;"></i>MFA - TOTP</div>
+                {% if user.is_2fa_enabled %}
+                <span class="badge badge-low">{{ 'Active' if lang=='en' else 'Actif' }}</span>
+                {% else %}
+                <span class="badge" style="background:var(--surface-3);color:var(--text-3);border-color:var(--border);">{{ 'Inactive' if lang=='en' else 'Inactif' }}</span>
+                {% endif %}
+            </div>
+            <div class="card-body">
+                {% if user.is_2fa_enabled %}
+                <p style="font-size:12px;color:var(--success);">{{ 'Your account is protected by TOTP. No action required.' if lang=='en' else 'Votre compte est protégé par TOTP. Aucune action requise.' }}</p>
+                {% else %}
+                <div style="background:var(--bg);border:1px solid var(--border);padding:12px;margin-bottom:12px;display:flex;gap:12px;align-items:center;">
+                    <div style="background:white;padding:4px;flex-shrink:0;">
+                        <img src="data:image/png;base64,{{ qr_code }}" style="width:72px;height:72px;display:block;">
+                    </div>
+                    <div style="flex:1;">
+                        <form method="POST" action="/profile">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                            <label class="form-label">{{ 'Verification code' if lang=='en' else 'Code de validation' }}</label>
+                            <div style="display:flex;gap:6px;margin-top:4px;">
+                                <input type="text" name="otp_code" placeholder="000000" class="form-input mono" style="font-size:16px;letter-spacing:.3em;text-align:center;">
+                                <button type="submit" name="activate_2fa" class="btn btn-primary" style="flex-shrink:0;">OK</button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+                <p style="font-size:11px;color:var(--text-3);">{{ 'Scan with Google Authenticator or Authy.' if lang=='en' else 'Scannez avec Google Authenticator ou Authy.' }}</p>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

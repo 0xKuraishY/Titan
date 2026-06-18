@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="{{ lang or 'fr' }}">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>TITAN — Contact</title>
+    <link rel="icon" type="image/png" href="{{ url_for('static', filename='img/logo.png') }}">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --bg-deep: #06080f; --bg-card: #0f1626; --bg-elevated: #141e30;
+            --border: #1e2d45; --border-mid: #253550;
+            --accent: #3b7ef8; --accent-dim: rgba(59,126,248,0.1);
+            --text-1: #e8edf5; --text-2: #8b9ab5; --text-3: #4d607a;
+            --success: #22c55e; --danger: #ef4444;
+        }
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        .form-input {
+            width: 100%;
+            background: ;
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
+            padding: 8px 12px;
+            font-size: 12.5px;
+            font-family: 'Helvetica', sans-serif;
+            color: var(--text-1);
+            outline: none;
+            transition: border-color 0.12s;
+            appearance: none;
+        }
+        body {
+            font-family: 'Helvetica', sans-serif;
+            font-size: 13px;
+            background: rgba(10,14,26,0.9);
+            color: var(--text-1);
+            min-height: 100vh;
+            line-height: 1.5;
+            -webkit-font-smoothing: antialiased;
+        }
+        body::before {
+            content: '';
+            position: fixed;
+            inset: 0;
+            background: radial-gradient(ellipse at 50% -10%, rgba(59,126,248,0.07) 0%, transparent 60%);
+            pointer-events: none;
+        }
+        .navbar {
+            display: flex; align-items: center; justify-content: space-between;
+            padding: 0 40px; height: 64px;
+            background: rgba(10,14,26,0.9);
+            border-bottom: 1px solid var(--border);
+            backdrop-filter: blur(8px);
+            position: sticky; top: 0; z-index: 10;
+        }
+        .brand { display: flex; align-items: center; gap: 10px; text-decoration: none; }
+        .brand img { width: 28px; height: 28px; object-fit: contain; }
+        .brand-name { font-size: 15px; font-weight: 800; color: var(--text-1); letter-spacing: 0.1em; }
+        .form-input {
+            width: 100%; background: ; border: 1px solid var(--border-strong);
+            border-radius: 2px; padding: 11px 14px; font-size: 14px; font-family: 'Helvetica', sans-serif;
+            color: var(--text-1); outline: none; transition: border-color 0.15s;
+        }
+        .form-input:focus { border-color: var(--accent); }
+        .form-input::placeholder { color: var(--text-3); }
+        textarea.form-input { resize: vertical; min-height: 140px; }
+        .form-label {
+            display: block; font-size: 11px; font-weight: 600; color: var(--text-3);
+            text-transform: none; letter-spacing: 0.08em; margin-bottom: 7px;
+        }
+        .btn {
+            display: inline-flex; align-items: center; gap: 8px;
+            padding: 11px 24px; border-radius: 2px; font-size: 14px; font-weight: 600;
+            font-family: 'Helvetica', sans-serif; cursor: pointer; transition: all 0.15s; border: none;
+        }
+        .btn-primary { background: var(--accent); color: white; }
+        .btn-primary:hover { background: #4a8cff; }
+        .toast { display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-radius: 2px; font-size: 13px; }
+        .toast-success { background: var(--surface-2); border: 1px solid rgba(34,197,94,0.3); border-left: 3px solid var(--success); color: var(--text-1); }
+        .toast-error { background: var(--surface-2); border: 1px solid rgba(239,68,68,0.3); border-left: 3px solid var(--danger); color: var(--text-1); }
+    </style>
+</head>
+<body>
+    <!-- Navbar -->
+    <nav class="navbar">
+        <a href="{{ url_for('index') }}" class="brand">
+            <img src="{{ url_for('static', filename='img/logo.png') }}" alt="TITAN">
+            <span class="brand-name">TITAN</span>
+        </a>
+        <div style="display:flex;align-items:center;gap:16px;">
+            {% if current_user.is_authenticated %}
+            <a href="{{ url_for('dashboard') }}" style="font-size:13px;color:var(--text-2);text-decoration:none;font-weight:500;" onmouseover="this.style.color='var(--text-1)'" onmouseout="this.style.color='var(--text-2)'">
+                ← {{ 'Dashboard' if lang=='en' else 'Dashboard' }}
+            </a>
+            {% else %}
+            <a href="{{ url_for('login') }}" style="font-size:13px;color:var(--text-2);text-decoration:none;font-weight:500;" onmouseover="this.style.color='var(--text-1)'" onmouseout="this.style.color='var(--text-2)'">
+                {{ 'Sign in' if lang=='en' else 'Connexion' }}
+            </a>
+            {% endif %}
+        </div>
+    </nav>
+
+    <!-- Flash messages -->
+    {% with messages = get_flashed_messages(with_categories=true) %}
+    {% if messages %}
+    <div style="position:fixed;top:76px;right:20px;z-index:100;display:flex;flex-direction:column;gap:8px;">
+        {% for category, message in messages %}
+        <div class="toast {{ 'toast-success' if category=='success' else 'toast-error' }}" onclick="this.remove()">
+            <i class="fa-solid {{ 'fa-circle-check' if category=='success' else 'fa-circle-xmark' }}" style="color:{{ 'var(--success)' if category=='success' else 'var(--danger)' }};"></i>
+            {{ message }}
+        </div>
+        {% endfor %}
+    </div>
+    {% endif %}
+    {% endwith %}
+
+    <!-- Main content -->
+    <div style="max-width:1000px;margin:0 auto;padding:60px 24px;">
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:60px;align-items:start;">
+            <!-- Left: Info -->
+            <div>
+                <div style="display:inline-flex;align-items:center;gap:8px;padding:5px 12px;background:var(--accent-dim);border:1px solid rgba(59,126,248,0.2);border-radius:2px;margin-bottom:24px;">
+                    <span style="font-size:11px;color:var(--accent);font-weight:600;letter-spacing:0.08em;text-transform: none;">Contact</span>
+                </div>
+                <h1 style="font-size:36px;font-weight:800;color:var(--text-1);line-height:1.15;margin-bottom:16px;">
+                    {{ 'Get in touch' if lang=='en' else 'Nous contacter' }}
+                </h1>
+                <p style="font-size:15px;color:var(--text-2);line-height:1.7;margin-bottom:32px;">
+                    {{ 'A question about TITAN, a licensing inquiry, or a security partnership? Our team responds within 24 hours.' if lang=='en' else 'Une question sur TITAN, un renseignement sur les licences ou un partenariat sécurité ? Notre équipe répond sous 24h.' }}
+                </p>
+
+                <div style="display:flex;flex-direction:column;gap:20px;">
+                    <div style="display:flex;gap:14px;align-items:flex-start;">
+                        <div style="width:40px;height:40px;background:var(--accent-dim);border:1px solid rgba(59,126,248,0.2);border-radius:2px;display:flex;align-items:center;justify-content:center;flex-shrink:0;">
+                            <i class="fa-solid fa-envelope" style="color:var(--accent);font-size:15px;"></i>
+                        </div>
+                        <div>
+                            <div style="font-size:12px;font-weight:700;color:var(--text-3);text-transform: none;letter-spacing:0.08em;margin-bottom:4px;">Email</div>
+                            <!-- REMPLACEZ PAR VOTRE EMAIL -->
+                            <div style="font-size:14px;color:var(--text-1);">contact@votre-domaine.com</div>
+                        </div>
+                    </div>
+                    <div style="display:flex;gap:14px;align-items:flex-start;">
+                        <div style="width:40px;height:40px;background:var(--accent-dim);border:1px solid rgba(59,126,248,0.2);border-radius:2px;display:flex;align-items:center;justify-content:center;flex-shrink:0;">
+                            <i class="fa-solid fa-shield-halved" style="color:var(--accent);font-size:15px;"></i>
+                        </div>
+                        <div>
+                            <div style="font-size:12px;font-weight:700;color:var(--text-3);text-transform: none;letter-spacing:0.08em;margin-bottom:4px;">{{ 'Security' if lang=='en' else 'Sécurité' }}</div>
+                            <div style="font-size:14px;color:var(--text-2);">{{ 'Vulnerability disclosure program available' if lang=='en' else 'Programme de divulgation de vulnérabilités disponible' }}</div>
+                        </div>
+                    </div>
+                    <div style="display:flex;gap:14px;align-items:flex-start;">
+                        <div style="width:40px;height:40px;background:var(--accent-dim);border:1px solid rgba(59,126,248,0.2);border-radius:2px;display:flex;align-items:center;justify-content:center;flex-shrink:0;">
+                            <i class="fa-solid fa-clock" style="color:var(--accent);font-size:15px;"></i>
+                        </div>
+                        <div>
+                            <div style="font-size:12px;font-weight:700;color:var(--text-3);text-transform: none;letter-spacing:0.08em;margin-bottom:4px;">SLA</div>
+                            <div style="font-size:14px;color:var(--text-2);">{{ 'Response within 24 business hours' if lang=='en' else 'Réponse sous 24h ouvrées' }}</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Right: Form -->
+            <div style="background:var(--surface-2);border:1px solid var(--border);border-radius:14px;padding:32px;">
+                <form method="POST" action="{{ url_for('contact') }}">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+
+                    <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:16px;">
+                        <div>
+                            <label class="form-label">{{ 'Name' if lang=='en' else 'Nom' }} *</label>
+                            <input type="text" name="name" class="form-input" required
+                                placeholder="{{ 'Your name' if lang=='en' else 'Votre nom' }}">
+                        </div>
+                        <div>
+                            <label class="form-label">{{ 'Company' if lang=='en' else 'Société' }}</label>
+                            <input type="text" name="company" class="form-input"
+                                placeholder="{{ 'Optional' if lang=='en' else 'Optionnel' }}">
+                        </div>
+                    </div>
+
+                    <div style="margin-bottom:16px;">
+                        <label class="form-label">Email *</label>
+                        <input type="email" name="email" class="form-input" required
+                            placeholder="{{ 'your@email.com' }}">
+                    </div>
+
+                    <div style="margin-bottom:16px;">
+                        <label class="form-label">{{ 'Subject' if lang=='en' else 'Sujet' }}</label>
+                        <select name="subject" class="form-input" style="appearance:none;">
+                            <option value="">{{ 'Select a topic' if lang=='en' else 'Choisir un sujet' }}</option>
+                            <option value="licensing">{{ 'Licensing & Pricing' if lang=='en' else 'Licences & Tarifs' }}</option>
+                            <option value="technical">{{ 'Technical Support' if lang=='en' else 'Support Technique' }}</option>
+                            <option value="partnership">{{ 'Partnership' if lang=='en' else 'Partenariat' }}</option>
+                            <option value="security">{{ 'Security Report' if lang=='en' else 'Rapport de Sécurité' }}</option>
+                            <option value="other">{{ 'Other' if lang=='en' else 'Autre' }}</option>
+                        </select>
+                    </div>
+
+                    <div style="margin-bottom:24px;">
+                        <label class="form-label">{{ 'Message' if lang=='en' else 'Message' }} *</label>
+                        <textarea name="message" class="form-input" required
+                            placeholder="{{ 'Describe your request in detail…' if lang=='en' else 'Décrivez votre demande en détail…' }}"></textarea>
+                    </div>
+
+                    <button type="submit" class="btn btn-primary" style="width:100%;justify-content:center;">
+                        <i class="fa-solid fa-paper-plane"></i>
+                        {{ 'Send message' if lang=='en' else 'Envoyer le message' }}
+                    </button>
+
+                    <p style="font-size:11px;color:var(--text-3);text-align:center;margin-top:14px;">
+                        {{ 'Your data is processed securely and never shared.' if lang=='en' else 'Vos données sont traitées de manière sécurisée et ne sont jamais partagées.' }}
+                    </p>
+                </form>
+            </div>
+        </div>
+    </div>
+</body>
+</html>

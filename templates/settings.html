@@ -1,0 +1,85 @@
+{% extends "base.html" %}
+{% block title %}{{ 'Settings' if lang=='en' else 'Paramètres' }}{% endblock %}
+
+{% block content %}
+<div>
+    <div class="page-header">
+        <div>
+            <div class="page-title">{{ 'Settings' if lang=='en' else 'Paramètres' }}</div>
+            <div class="page-subtitle">{{ 'API keys and third-party integrations. Secrets are encrypted in database.' if lang=='en' else 'Clés API et intégrations tierces. Les secrets sont chiffrés en base.' }}</div>
+        </div>
+    </div>
+
+    <!-- Warning -->
+    <div style="display:flex;gap:10px;align-items:flex-start;padding:12px 14px;background:var(--warning-dim);border:1px solid rgba(154,98,0,0.2);border-radius:2px;margin-bottom:20px;">
+        <i class="fa-solid fa-triangle-exclamation" style="color:var(--warning);margin-top:2px;flex-shrink:0;"></i>
+        <p style="font-size:12px;color:var(--warning);line-height:1.7;">{{ 'API keys are stored encrypted (AES-256 Fernet). Never share, log or expose them. Leave a field empty to keep the existing value.' if lang=='en' else 'Les clés API sont stockées chiffrées (AES-256 Fernet). Ne jamais les partager, logger ou exposer. Laisser un champ vide pour ne pas modifier la valeur existante.' }}</p>
+    </div>
+
+    <form method="POST" style="display:flex;flex-direction:column;gap:14px;">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+
+        <!-- Claude AI -->
+        <div class="card">
+            <div class="card-header">
+                <div style="display:flex;align-items:center;gap:10px;">
+                    <div class="stat-icon" style="width:28px;height:28px;background:rgba(124,92,191,0.1);border-color:rgba(124,92,191,0.2);color:#7c5cbf;font-size:11px;"><i class="fa-solid fa-robot"></i></div>
+                    <div>
+                        <div class="card-title">Claude AI - Anthropic</div>
+                        <div style="font-size:11px;color:var(--text-3);">{{ 'Automatic triage, forensic chat and report generation' if lang=='en' else 'Triage automatique, forensic chat et génération de rapports' }}</div>
+                    </div>
+                </div>
+                {% if configured.ANTHROPIC_API_KEY %}
+                <span class="badge badge-low">{{ 'Configured' if lang=='en' else 'Configurée' }}</span>
+                {% else %}
+                <span class="badge badge-critical">{{ 'Not set' if lang=='en' else 'Non configurée' }}</span>
+                {% endif %}
+            </div>
+            <div class="card-body">
+                <div class="form-group">
+                    <label class="form-label">ANTHROPIC_API_KEY</label>
+                    <input type="password" name="ANTHROPIC_API_KEY" class="form-input mono" style="font-size:11px;" placeholder="sk-ant-api03-… ({{ 'leave empty to keep' if lang=='en' else 'laisser vide pour conserver' }})">
+                </div>
+            </div>
+        </div>
+
+        <!-- Sandbox -->
+        <div class="card">
+            <div class="card-header">
+                <div style="display:flex;align-items:center;gap:10px;">
+                    <div class="stat-icon" style="width:28px;height:28px;background:var(--accent-dim);border-color:rgba(196,74,10,0.2);color:var(--accent);font-size:11px;"><i class="fa-solid fa-flask"></i></div>
+                    <div>
+                        <div class="card-title">{{ 'Sandbox Detonation' }}</div>
+                        <div style="font-size:11px;color:var(--text-3);">{{ 'Submit suspect hashes for behavioral analysis' if lang=='en' else 'Soumission de hashes suspects pour analyse comportementale' }}</div>
+                    </div>
+                </div>
+            </div>
+            <div class="card-body">
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;">
+                    <div class="form-group">
+                        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px;">
+                            <label class="form-label" style="margin:0;">VT_API_KEY - VirusTotal</label>
+                            {% if configured.VT_API_KEY %}<span class="mono" style="font-size:9px;color:var(--success);">✓ OK</span>{% endif %}
+                        </div>
+                        <input type="password" name="VT_API_KEY" class="form-input mono" style="font-size:11px;" placeholder="{{ 'Leave empty to keep' if lang=='en' else 'Laisser vide pour conserver' }}">
+                    </div>
+                    <div class="form-group">
+                        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px;">
+                            <label class="form-label" style="margin:0;">ANYRUN_API_KEY - Any.run</label>
+                            {% if configured.ANYRUN_API_KEY %}<span class="mono" style="font-size:9px;color:var(--success);">✓ OK</span>{% endif %}
+                        </div>
+                        <input type="password" name="ANYRUN_API_KEY" class="form-input mono" style="font-size:11px;" placeholder="{{ 'Leave empty to keep' if lang=='en' else 'Laisser vide pour conserver' }}">
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div>
+            <button type="submit" class="btn btn-primary">
+                <i class="fa-solid fa-floppy-disk"></i>
+                {{ 'Save settings' if lang=='en' else 'Sauvegarder les paramètres' }}
+            </button>
+        </div>
+    </form>
+</div>
+{% endblock %}

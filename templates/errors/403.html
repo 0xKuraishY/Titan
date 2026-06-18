@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block title %}403{% endblock %}
+{% block content %}
+<div class="empty-state" style="padding:120px 20px;">
+    <span style="font-family:'Hanken Grotesk',sans-serif;font-size:80px;font-weight:900;color:var(--border);display:block;line-height:1;">403</span>
+    <div class="empty-state-text" style="font-size:16px;margin-top:10px;">{{ 'Access denied' if lang=='en' else 'Accès refusé' }}</div>
+    <a href="/" class="btn btn-ghost" style="margin-top:20px;">← {{ 'Back to dashboard' if lang=='en' else 'Retour au dashboard' }}</a>
+</div>
+{% endblock %}

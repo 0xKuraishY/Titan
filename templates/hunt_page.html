@@ -1,0 +1,192 @@
+{% extends "base.html" %}
+{% block title %}Hunt Queries{% endblock %}
+
+{% block content %}
+<div style="display: flex; height: 100%; overflow: hidden; margin: -24px; gap: 0;">
+
+    <!-- Main list -->
+    <div style="flex: 1; overflow-y: auto; padding: 24px;">
+        <div class="page-header">
+            <div>
+                <div class="page-title">Hunt Queries</div>
+                <div class="page-subtitle">{{ 'Threat hunting pattern library applied on forensic data.' if lang=='en' else 'Bibliothèque de patterns de threat hunting appliqués sur les données forensiques.' }}</div>
+            </div>
+            <div style="display: flex; align-items: center; gap: 8px; padding: 7px 14px; background: var(--warning-dim); border: 1px solid rgba(154,98,0,0.2); border-radius: 2px;">
+                <i class="fa-solid fa-crosshairs" style="color: var(--warning); font-size: 11px;"></i>
+                <span class="mono" style="font-weight: 700; font-size: 11px; color: var(--warning); letter-spacing: 0.08em;"><span id="q-count">{{ queries|length }}</span> QUERIES</span>
+            </div>
+        </div>
+
+        <!-- Filters -->
+        <div style="display: flex; gap: 8px; margin-bottom: 16px; flex-wrap: wrap;">
+            <div style="position: relative; flex: 1; min-width: 200px; max-width: 300px;">
+                <i class="fa-solid fa-magnifying-glass" style="position: absolute; left: 10px; top: 50%; transform: translateY(-50%); color: var(--text-3); font-size: 11px; pointer-events: none;"></i>
+                <input id="q-search" oninput="filterQueries()" placeholder="{{ 'Filter queries…' if lang=='en' else 'Filtrer les queries…' }}" class="form-input" style="padding-left: 30px;">
+            </div>
+            <select id="q-tactic" onchange="filterQueries()" class="form-input" style="width: auto;">
+                <option value="">{{ 'All tactics' if lang=='en' else 'Toutes tactiques' }}</option>
+                <option value="discovery">Discovery</option>
+                <option value="persistence">Persistence</option>
+                <option value="execution">Execution</option>
+                <option value="lateral-movement">Lateral Movement</option>
+                <option value="exfiltration">Exfiltration</option>
+                <option value="defense-evasion">Defense Evasion</option>
+                <option value="credential-access">Credential Access</option>
+                <option value="impact">Impact</option>
+            </select>
+            <select id="q-plat" onchange="filterQueries()" class="form-input" style="width: auto;">
+                <option value="">{{ 'All platforms' if lang=='en' else 'Toutes plateformes' }}</option>
+                <option value="win">Windows</option>
+                <option value="nix">Linux</option>
+                <option value="all">All</option>
+            </select>
+        </div>
+
+        <div id="queries-list" style="display: flex; flex-direction: column; gap: 8px;"></div>
+    </div>
+
+    <!-- Create panel -->
+    <div style="width: 280px; background: var(--surface); border-left: 1px solid var(--border); display: flex; flex-direction: column; flex-shrink: 0; overflow-y: auto;">
+        <div style="padding: 16px; border-bottom: 1px solid var(--border);">
+            <div style="font-family: 'Hanken Grotesk', sans-serif; font-size: 15px; font-weight: 800; color: var(--text-1); text-transform: none; letter-spacing: 0.04em; margin-bottom: 14px;">
+                <i class="fa-solid fa-plus" style="color: var(--accent); margin-right: 6px; font-size: 12px;"></i>
+                {{ 'New Query' if lang=='en' else 'Nouvelle Query' }}
+            </div>
+            <div style="display: flex; flex-direction: column; gap: 11px;">
+                <div class="form-group">
+                    <label class="form-label">{{ 'Name' if lang=='en' else 'Nom' }} *</label>
+                    <input id="n-name" class="form-input" placeholder="{{ 'Mimikatz Detection' if lang=='en' else 'Détection Mimikatz' }}">
+                </div>
+                <div class="form-group">
+                    <label class="form-label">{{ 'Description' }}</label>
+                    <textarea id="n-desc" rows="2" class="form-input" style="resize: none;" placeholder="{{ 'What this query detects…' if lang=='en' else 'Ce que cette query détecte…' }}"></textarea>
+                </div>
+                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px;">
+                    <div class="form-group">
+                        <label class="form-label">{{ 'Tactic' if lang=='en' else 'Tactique' }}</label>
+                        <select id="n-tactic" class="form-input" style="font-size: 11px;">
+                            <option value="discovery">Discovery</option>
+                            <option value="persistence">Persistence</option>
+                            <option value="execution">Execution</option>
+                            <option value="lateral-movement">Lateral Mov</option>
+                            <option value="exfiltration">Exfiltration</option>
+                            <option value="defense-evasion">Def Evasion</option>
+                            <option value="credential-access">Cred Access</option>
+                            <option value="impact">Impact</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">{{ 'Platform' if lang=='en' else 'Plateforme' }}</label>
+                        <select id="n-plat" class="form-input" style="font-size: 11px;">
+                            <option value="all">All</option>
+                            <option value="win">Windows</option>
+                            <option value="nix">Linux</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label class="form-label">Pattern * (regex / string)</label>
+                    <textarea id="n-pattern" rows="3" class="form-input mono" style="font-size: 11px; resize: none;" placeholder="(?i)mimikatz|sekurlsa"></textarea>
+                </div>
+                <label style="display: flex; align-items: center; gap: 7px; font-size: 12px; color: var(--text-2); cursor: pointer;">
+                    <input type="checkbox" id="n-public" checked style="accent-color: var(--accent);">
+                    {{ 'Share with team' if lang=='en' else 'Partager avec l\'équipe' }}
+                </label>
+                <button onclick="createQuery()" class="btn btn-primary btn-block">
+                    <i class="fa-solid fa-plus"></i>
+                    {{ 'Create query' if lang=='en' else 'Créer la query' }}
+                </button>
+            </div>
+        </div>
+
+        <div style="padding: 14px 16px;">
+            <div style="font-family: 'Hanken Grotesk', sans-serif; font-size: 13px; font-weight: 700; color: var(--text-2); text-transform: none; letter-spacing: 0.06em; margin-bottom: 10px;">{{ 'Pattern examples' if lang=='en' else 'Exemples de patterns' }}</div>
+            <div style="display: flex; flex-direction: column; gap: 5px;">
+                {% for ex in ['(?i)mimikatz', 'vssadmin.*delete', 'bash -i >&.*tcp'] %}
+                <div class="mono" style="background: var(--bg); border: 1px solid var(--border); padding: 5px 9px; font-size: 10px; color: var(--text-2); border-radius: 2px;">{{ ex }}</div>
+                {% endfor %}
+            </div>
+        </div>
+    </div>
+
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+let queries = [];
+const tacticColor = {
+    persistence: 'var(--warning)',
+    execution: '#3b82f6',
+    discovery: '#0891b2',
+    exfiltration: '#7c3aed',
+    'lateral-movement': 'var(--danger)',
+    'defense-evasion': 'var(--success)',
+    'credential-access': 'var(--danger)',
+    impact: 'var(--danger)'
+};
+
+async function load() {
+    const r = await fetch('/api/hunt/queries');
+    const d = await r.json();
+    if (d.ok) { queries = d.queries; renderList(); }
+}
+
+function filterQueries() {
+    const q = document.getElementById('q-search').value.toLowerCase();
+    const t = document.getElementById('q-tactic').value;
+    const p = document.getElementById('q-plat').value;
+    const f = queries.filter(x =>
+        (!q || (x.name + (x.description || '')).toLowerCase().includes(q)) &&
+        (!t || x.tactic === t) &&
+        (!p || x.platform === p || x.platform === 'all')
+    );
+    renderList(f);
+}
+
+function renderList(list) {
+    const q = list || queries;
+    document.getElementById('q-count').textContent = q.length;
+    document.getElementById('queries-list').innerHTML = q.length ? q.map(x => {
+        const col = tacticColor[x.tactic] || 'var(--text-3)';
+        return `<div class="card" style="padding: 14px 16px; border-left: 2px solid ${col};">
+            <div style="display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 8px;">
+                <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0;">
+                    <span style="font-weight: 700; color: var(--text-1); font-size: 13px;">${x.name}</span>
+                    <span class="tag" style="color: ${col}; border-color: ${col}40; font-size: 9px;">${x.tactic}</span>
+                    <span class="tag" style="font-size: 9px;">${x.platform || 'all'}</span>
+                </div>
+                <button onclick="testQuery(${JSON.stringify(x.pattern).replace(/"/g,'&quot;')})" class="btn btn-ghost btn-sm" style="flex-shrink: 0;">
+                    <i class="fa-solid fa-play" style="font-size: 9px;"></i> {{ 'Test' if lang=='en' else 'Tester' }}
+                </button>
+            </div>
+            ${x.description ? `<p style="font-size: 12px; color: var(--text-2); margin-bottom: 10px;">${x.description}</p>` : ''}
+            <div class="mono" style="background: var(--bg); border: 1px solid var(--border); padding: 8px 10px; font-size: 10.5px; color: var(--accent); overflow-x: auto; border-radius: 2px;">${(x.pattern || '').substring(0, 120)}</div>
+        </div>`;
+    }).join('') : `<div class="empty-state"><i class="fa-solid fa-crosshairs empty-state-icon"></i><div class="empty-state-text">{{ 'No queries found' if lang=='en' else 'Aucune query trouvée' }}</div></div>`;
+}
+
+async function createQuery() {
+    const name = document.getElementById('n-name').value.trim();
+    const pattern = document.getElementById('n-pattern').value.trim();
+    if (!name || !pattern) { alert('{{ "Name and pattern required" if lang=="en" else "Nom et pattern requis" }}'); return; }
+    const r = await fetch('/api/hunt/queries', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, description: document.getElementById('n-desc').value, tactic: document.getElementById('n-tactic').value, platform: document.getElementById('n-plat').value, pattern, query_type: 'regex', is_public: document.getElementById('n-public').checked })
+    });
+    const d = await r.json();
+    if (d.ok) { ['n-name', 'n-desc', 'n-pattern'].forEach(i => document.getElementById(i).value = ''); await load(); }
+    else alert('{{ "Error:" if lang=="en" else "Erreur :" }} ' + d.error);
+}
+
+function testQuery(pattern) {
+    const text = prompt('{{ "Paste forensic data excerpt to test:" if lang=="en" else "Coller un extrait de données forensiques à tester :" }}');
+    if (!text) return;
+    try {
+        const m = [...text.matchAll(new RegExp(pattern, 'gi'))];
+        alert(m.length ? `✓ ${m.length} {{ "match(es):" if lang=="en" else "correspondance(s) :" }}\n${m.slice(0, 5).map(x => x[0]).join('\n')}` : '{{ "No match found." if lang=="en" else "Aucune correspondance trouvée." }}');
+    } catch(e) { alert('{{ "Invalid pattern:" if lang=="en" else "Pattern invalide :" }} ' + e.message); }
+}
+load();
+</script>
+{% endblock %}
