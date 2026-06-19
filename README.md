@@ -1,6 +1,6 @@
 <div align="center">
 
-# 🛡️ TITAN Suite V3
+# TITAN
 
 **Plateforme SOC / DFIR d'analyse de preuves forensiques**
 
@@ -14,7 +14,7 @@ Collecte d'artefacts · Upload chiffré · Scan YARA · Scoring de menace · Att
 
 ---
 
-## 📑 Sommaire
+## Sommaire
 
 1. [Présentation](#-présentation)
 2. [Fonctionnalités](#-fonctionnalités)
@@ -38,7 +38,7 @@ Collecte d'artefacts · Upload chiffré · Scan YARA · Scoring de menace · Att
 
 ---
 
-## 🎯 Présentation
+## Présentation
 
 **TITAN** est une application web auto-hébergée destinée aux analystes **SOC**
 (Security Operations Center) et **DFIR** (Digital Forensics & Incident Response).
@@ -52,7 +52,7 @@ journaux d'événements, artefacts forensiques…). Cette archive est ensuite
 offre un **viewer interactif** ainsi qu'un **assistant IA** pour accélérer le
 triage et la rédaction de rapport d'incident.
 
-> 🔒 **Tout est auto-hébergé.** Aucune donnée ne quitte votre infrastructure,
+> **Tout est auto-hébergé.** Aucune donnée ne quitte votre infrastructure,
 > sauf les appels externes que **vous** activez explicitement (API Claude,
 > VirusTotal, et le pull des feeds publics abuse.ch).
 
@@ -62,7 +62,7 @@ chasse aux menaces (threat hunting), corrélation multi-machines, déception
 
 ---
 
-## ✨ Fonctionnalités
+## Fonctionnalités
 
 | Domaine | Détails |
 |--------|---------|
@@ -83,7 +83,7 @@ chasse aux menaces (threat hunting), corrélation multi-machines, déception
 
 ---
 
-## 🏗️ Architecture & flux de données
+## Architecture & flux de données
 
 ```
    ┌──────────────┐      exécution        ┌─────────────────────────────┐
@@ -129,7 +129,7 @@ qu'une erreur n'interrompe pas les suivantes :
 
 ---
 
-## 🧰 Stack technique
+## Stack technique
 
 - **Backend :** Python 3.10+ · Flask 3 · Flask-Login · Flask-SQLAlchemy · SQLAlchemy 2
 - **Base de données :** SQLite par défaut (chemin portable, recalculé relativement au projet) — compatible PostgreSQL/MySQL via `instance/config.json`
@@ -141,7 +141,7 @@ qu'une erreur n'interrompe pas les suivantes :
 
 ---
 
-## 📁 Structure du projet
+## Structure du projet
 
 ```
 Titan/
@@ -185,7 +185,7 @@ Titan/
 
 ---
 
-## 🚀 Démarrage rapide (développement)
+## Démarrage rapide (développement)
 
 **Prérequis :** Python 3.10 ou supérieur.
 
@@ -211,7 +211,7 @@ votre choix). Vous arrivez ensuite sur le tableau de bord.
 
 ---
 
-## 🏭 Mise en production
+## Mise en production
 
 En production, on sert l'application via un **serveur WSGI** (jamais `app.py`),
 de préférence **derrière un reverse-proxy HTTPS** (nginx, Caddy, IIS…).
@@ -240,7 +240,7 @@ gunicorn --bind 0.0.0.0:8000 --workers 4 wsgi:application
 
 ---
 
-## ⚙️ Configuration
+## Configuration
 
 ### Variables d'environnement
 
@@ -273,7 +273,7 @@ renommable). Pour utiliser une base externe, renseignez une URI non-SQLite dans
 
 ---
 
-## 🧭 Guide d'utilisation par module
+## Guide d'utilisation par module
 
 | Page | Route | Rôle |
 |------|-------|------|
@@ -299,7 +299,7 @@ renommable). Pour utiliser une base externe, renseignez une URI non-SQLite dans
 
 ---
 
-## 🛰️ Les collecteurs
+## Les collecteurs
 
 Les collecteurs sont des scripts **autonomes** (aucune dépendance à installer sur
 la cible) qui rassemblent les artefacts dans une arborescence normalisée puis la
@@ -322,7 +322,7 @@ versions, verrouillage, note, tutoriel).
 
 ---
 
-## 🗃️ Modèle de données
+## Modèle de données
 
 | Entité | Rôle |
 |--------|------|
@@ -346,7 +346,7 @@ versions, verrouillage, note, tutoriel).
 
 ---
 
-## 🔌 Référence de l'API
+## Référence de l'API
 
 > Toutes les routes (hors `login`, `setup`, `canary/trigger`, `contact`)
 > exigent une session authentifiée. Les routes mutantes sont protégées (CSRF
@@ -388,7 +388,7 @@ versions, verrouillage, note, tutoriel).
 
 ---
 
-## 🔐 Modèle de sécurité
+## Modèle de sécurité
 
 | Mécanisme | Mise en œuvre |
 |-----------|---------------|
@@ -406,7 +406,7 @@ versions, verrouillage, note, tutoriel).
 
 ---
 
-## 🌱 Contenu pré-installé (seed)
+## Contenu pré-installé (seed)
 
 Au premier lancement, TITAN amorce automatiquement :
 
@@ -420,7 +420,7 @@ Au premier lancement, TITAN amorce automatiquement :
 
 ---
 
-## 💾 Sauvegarde & maintenance
+## Sauvegarde & maintenance
 
 - **À sauvegarder :** l'intégralité du dossier `instance/` (base, clés, preuves,
   canary). **⚠️ Sans `instance/secret.key`, les preuves chiffrées sont
@@ -433,7 +433,7 @@ Au premier lancement, TITAN amorce automatiquement :
 
 ---
 
-## 📦 Préparer la publication open source
+## Préparer la publication open source
 
 Le dépôt est déjà nettoyé : `instance/` (clés, base, preuves) est **exclu** via
 `.gitignore` et retiré du suivi git. Avant de publier :
@@ -448,7 +448,7 @@ Le dépôt est déjà nettoyé : `instance/` (clés, base, preuves) est **exclu*
 
 ---
 
-## ❓ Dépannage (FAQ)
+## Dépannage (FAQ)
 
 | Symptôme | Cause probable / solution |
 |----------|---------------------------|
@@ -461,7 +461,7 @@ Le dépôt est déjà nettoyé : `instance/` (clés, base, preuves) est **exclu*
 
 ---
 
-## 🗺️ Feuille de route
+## Feuille de route
 
 - [ ] Refactorisation optionnelle en **blueprints** Flask (séparation modèles/routes/services).
 - [ ] Couverture de **tests automatisés** (pytest).
@@ -470,9 +470,8 @@ Le dépôt est déjà nettoyé : `instance/` (clés, base, preuves) est **exclu*
 
 ---
 
-## 📄 Licence & avertissement
+## Licence & avertissement
 
-**Licence :** à définir par le mainteneur (MIT recommandé).
 
 **Avertissement :** TITAN est un outil défensif d'analyse forensique et de
 réponse à incident. Les collecteurs doivent être exécutés **uniquement** sur des
