@@ -1,0 +1,25 @@
+# ── Python ──
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+
+# ── Environnements virtuels ──
+venv/
+.venv/
+env/
+
+# ── Données d'instance (secrets, base, preuves, logs) ──
+# NE JAMAIS committer : clés de chiffrement, base, archives de preuves.
+instance/
+!instance/.gitkeep
+
+# ── Avatars uploadés (garder les avatars par défaut) ──
+static/img/avatars/user_*
+
+# ── IDE / OS ──
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+*.swp

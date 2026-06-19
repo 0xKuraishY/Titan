@@ -1,3 +1,0 @@
-[CANARY DOCUMENT]
-Token: a0bb3e01-214a-443d-aeaa-24c52f98f441
-Fichier: test.xlsx.docx

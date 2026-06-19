@@ -542,6 +542,8 @@ function parseSections(raw){
   return s;
 }
 function csvParse(line){const r=[];let c='',q=false;for(const ch of line){if(ch==='"')q=!q;else if(ch===','&&!q){r.push(c.trim());c='';}else c+=ch;}r.push(c.trim());return r;}
+// Échappement HTML anti-XSS : les données d'évidence proviennent d'un hôte potentiellement compromis.
+function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));}
 
 function setView(id,btn){
   document.querySelectorAll('.view').forEach(v=>v.classList.remove('active'));
@@ -579,11 +581,11 @@ function renderDashSuspects(){
   const susp=/cmd|powershell|wscript|mshta|cscript|rundll32|regsvr32|certutil/i;
   const procs=(S.parsed.processes||[]).filter(l=>susp.test(l)).slice(0,5);
   document.getElementById('dash-proc-list').innerHTML=procs.length
-    ?procs.map(l=>`<div style="font-size:11px;margin-bottom:3px;color:var(--warning)">⚠ ${l.substring(0,80)}</div>`).join('')
+    ?procs.map(l=>`<div style="font-size:11px;margin-bottom:3px;color:var(--warning)">⚠ ${esc(l.substring(0,80))}</div>`).join('')
     :'<div class="empty">Aucun processus suspect</div>';
   const nets=(S.parsed.tcp_connections||[]).filter(l=>/ESTABLISHED|:(4444|1337|31337|4242|8888)/i.test(l)).slice(0,5);
   document.getElementById('dash-net-list').innerHTML=nets.length
-    ?nets.map(l=>`<div style="font-size:11px;margin-bottom:3px;color:var(--success)">🌐 ${l.substring(0,80)}</div>`).join('')
+    ?nets.map(l=>`<div style="font-size:11px;margin-bottom:3px;color:var(--success)">🌐 ${esc(l.substring(0,80))}</div>`).join('')
     :'<div class="empty">Aucune connexion suspecte</div>';
 }
 
@@ -599,12 +601,12 @@ function renderProcesses(){
     const name=c[2]||'';const path=c[3]||'';const pid=c[0]||'';
     const f=sus.test(name)||sus.test(path);
     h+=`<tr${f?' style="background:var(--warning-dim)"':''}>
-      <td style="font-family:'Helvetica',monospace;font-size:11px">${pid.substring(0,8)}</td>
-      <td style="font-family:'Helvetica',monospace;font-size:11px">${(c[1]||'-').substring(0,8)}</td>
-      <td${f?' style="color:var(--warning);font-weight:600"':''}>${name.substring(0,50)}</td>
-      <td style="font-size:11px;color:var(--text-3)">${path.substring(0,100)}</td>
-      <td>${(c[4]||'-').substring(0,30)}</td>
-      <td style="font-size:11px">${(c[5]||'-').substring(0,19)}</td>
+      <td style="font-family:'Helvetica',monospace;font-size:11px">${esc(pid.substring(0,8))}</td>
+      <td style="font-family:'Helvetica',monospace;font-size:11px">${esc((c[1]||'-').substring(0,8))}</td>
+      <td${f?' style="color:var(--warning);font-weight:600"':''}>${esc(name.substring(0,50))}</td>
+      <td style="font-size:11px;color:var(--text-3)">${esc(path.substring(0,100))}</td>
+      <td>${esc((c[4]||'-').substring(0,30))}</td>
+      <td style="font-size:11px">${esc((c[5]||'-').substring(0,19))}</td>
       <td>${iocTag(l)}</td></tr>`;
   }
   tbody.innerHTML=h||'<tr><td colspan="7" class="empty">Aucun processus parsé</td></tr>';
@@ -623,12 +625,12 @@ function renderNetwork(){
                      (/ESTABLISHED/i.test(l)&&remoteIP&&remoteIP!=='::');
     h+=`<tr${suspicious?' style="background:var(--danger-dim)"':''}>
       <td><span class="badge badge-muted" style="font-size:10px">TCP</span></td>
-      <td style="font-size:11px">${(c[1]||'-').substring(0,30)}</td>
-      <td style="font-family:'Helvetica',monospace;font-size:11px">${c[2]||'-'}</td>
-      <td style="font-size:11px${suspicious?';color:var(--danger)':''}">${remoteIP.substring(0,30)}</td>
-      <td style="font-family:'Helvetica',monospace;font-size:11px${suspicious?';color:var(--danger)':''}">${remotePort}</td>
-      <td><span class="badge badge-muted" style="font-size:10px">${(c[0]||'-').substring(0,15)}</span></td>
-      <td style="font-size:11px">${(c[6]||'-').substring(0,8)}</td>
+      <td style="font-size:11px">${esc((c[1]||'-').substring(0,30))}</td>
+      <td style="font-family:'Helvetica',monospace;font-size:11px">${esc(c[2]||'-')}</td>
+      <td style="font-size:11px${suspicious?';color:var(--danger)':''}">${esc(remoteIP.substring(0,30))}</td>
+      <td style="font-family:'Helvetica',monospace;font-size:11px${suspicious?';color:var(--danger)':''}">${esc(remotePort)}</td>
+      <td><span class="badge badge-muted" style="font-size:10px">${esc((c[0]||'-').substring(0,15))}</span></td>
+      <td style="font-size:11px">${esc((c[6]||'-').substring(0,8))}</td>
       <td>${iocTag(l)}</td></tr>`;
   }
   tbody.innerHTML=h||'<tr><td colspan="8" class="empty">Aucune connexion parsée</td></tr>';
@@ -643,9 +645,9 @@ function renderPersistence(){
     const c=csvParse(l);if(c.length<1)continue;
     const type=l.match(/service/i)?'Service':l.match(/task|schedul/i)?'Task':l.match(/wmi/i)?'WMI':'Autorun';
     const val=c.find(v=>v.length>5&&/[a-z]/i.test(v))||c[0]||'-';
-    h+=`<tr><td><span class="badge badge-muted">${type}</span></td>
-      <td>${(c[0]||'-').substring(0,60)}</td>
-      <td style="font-size:11px">${val.substring(0,120)}</td>
+    h+=`<tr><td><span class="badge badge-muted">${esc(type)}</span></td>
+      <td>${esc((c[0]||'-').substring(0,60))}</td>
+      <td style="font-size:11px">${esc(val.substring(0,120))}</td>
       <td style="font-size:11px;color:var(--text-3)">-</td>
       <td>${iocTag(l)}</td></tr>`;
   }
@@ -664,10 +666,10 @@ function renderUsers(){
     const adm=/admin|administrateur|root|SYSTEM/i.test(name)||/S-1-5-18|S-1-5-19|S-1-5-20/.test(l);
     const enabled=c[4]||'';const isEnabled=enabled.toLowerCase()!=='false';
     h+=`<tr>
-      <td style="font-weight:${adm?'700':'400'};color:${adm?'var(--warning)':'inherit'}">${name.substring(0,40)}</td>
-      <td style="font-size:10px;font-family:'Helvetica',monospace;color:var(--text-3)">${(c[1]||'-').substring(0,30)}</td>
-      <td style="font-size:11px">${(c[2]||'-').substring(0,20)}</td>
-      <td style="font-size:11px;color:var(--text-3)">${(c[3]||'-').substring(0,60)}</td>
+      <td style="font-weight:${adm?'700':'400'};color:${adm?'var(--warning)':'inherit'}">${esc(name.substring(0,40))}</td>
+      <td style="font-size:10px;font-family:'Helvetica',monospace;color:var(--text-3)">${esc((c[1]||'-').substring(0,30))}</td>
+      <td style="font-size:11px">${esc((c[2]||'-').substring(0,20))}</td>
+      <td style="font-size:11px;color:var(--text-3)">${esc((c[3]||'-').substring(0,60))}</td>
       <td>${isEnabled
         ?'<span class="badge badge-green" style="font-size:10px">Actif</span>'
         :'<span class="badge badge-muted" style="font-size:10px">Désactivé</span>'}
@@ -694,10 +696,10 @@ function renderHashes(){
       ?`<button onclick="sandbox('${hash}')" class="btn btn-sm badge-muted" style="font-size:10px">VT</button>`
       :'-';
     h+=`<tr>
-      <td style="font-size:11px">${filename.substring(0,50)}</td>
-      <td style="font-size:10px;font-family:'Helvetica',monospace;color:var(--text-3)">${isHash?hash.substring(0,24)+'…':'-'}</td>
-      <td style="font-size:11px">${size} MB</td>
-      <td style="font-size:10px;color:var(--text-3)">${path.substring(0,60)}</td>
+      <td style="font-size:11px">${esc(filename.substring(0,50))}</td>
+      <td style="font-size:10px;font-family:'Helvetica',monospace;color:var(--text-3)">${isHash?esc(hash.substring(0,24))+'…':'-'}</td>
+      <td style="font-size:11px">${esc(size)} MB</td>
+      <td style="font-size:10px;color:var(--text-3)">${esc(path.substring(0,60))}</td>
       <td>${btn}</td>
       <td>${iocTag(l)}</td></tr>`;
   }
@@ -742,13 +744,13 @@ async function runIOCScan(){
       <strong>${hits.length} IOC(s)</strong> détecté(s) sur ${S.iocs.length} règles
     </div>`;
   document.getElementById('dash-ioc-list').innerHTML=hits.length
-    ?hits.slice(0,5).map(h=>`<div style="font-size:11px;margin-bottom:4px">${sevBadge(h.severity)} <strong>${h.value}</strong></div>`).join('')
+    ?hits.slice(0,5).map(h=>`<div style="font-size:11px;margin-bottom:4px">${sevBadge(h.severity)} <strong>${esc(h.value)}</strong></div>`).join('')
     :'<div class="empty">✓ Aucun IOC détecté</div>';
   document.getElementById('ioc-body').innerHTML=hits.map(h=>
-    `<tr><td>${sevBadge(h.severity)}</td><td><span class="badge badge-muted">${h.type}</span></td>
-     <td style="color:var(--danger);font-family:'Helvetica',monospace">${h.value}</td>
-     <td style="font-size:10px;color:var(--text-3)">…${(h.ctx||'').replace(/</g,'&lt;').substring(0,80)}…</td>
-     <td>${h.description||'-'}</td></tr>`
+    `<tr><td>${sevBadge(h.severity)}</td><td><span class="badge badge-muted">${esc(h.type)}</span></td>
+     <td style="color:var(--danger);font-family:'Helvetica',monospace">${esc(h.value)}</td>
+     <td style="font-size:10px;color:var(--text-3)">…${esc((h.ctx||'').substring(0,80))}…</td>
+     <td>${esc(h.description||'-')}</td></tr>`
   ).join('')||'<tr><td colspan="5" class="empty">✓ Aucun IOC détecté</td></tr>';
 }
 
@@ -771,14 +773,14 @@ function renderYara(){
   document.getElementById('db-yara').textContent=S.yaraHits.length;
   document.getElementById('cnt-yara').textContent=S.yaraHits.length;
   document.getElementById('dash-yara-list').innerHTML=S.yaraHits.length
-    ?S.yaraHits.slice(0,5).map(h=>`<div style="font-size:11px;margin-bottom:4px">${sevBadge(h.severity)} ${h.rule_name}</div>`).join('')
+    ?S.yaraHits.slice(0,5).map(h=>`<div style="font-size:11px;margin-bottom:4px">${sevBadge(h.severity)} ${esc(h.rule_name)}</div>`).join('')
     :'<div class="empty">Aucun hit YARA</div>';
   if(!S.yaraHits.length){el.innerHTML='<div class="empty">Aucun hit YARA - Lancer un scan</div>';return;}
   el.innerHTML=S.yaraHits.map(h=>
     `<div class="yara-hit sev-${h.severity}">
-      <div style="display:flex;justify-content:space-between"><strong>${h.rule_name}</strong>${sevBadge(h.severity)}</div>
-      <div style="color:var(--text-3);font-size:11px;margin-top:4px">${h.description||''}</div>
-      ${(h.tags||[]).length?`<div style="margin-top:4px">${h.tags.map(t=>`<span class="tag">${t}</span>`).join('')}</div>`:''}
+      <div style="display:flex;justify-content:space-between"><strong>${esc(h.rule_name)}</strong>${sevBadge(h.severity)}</div>
+      <div style="color:var(--text-3);font-size:11px;margin-top:4px">${esc(h.description||'')}</div>
+      ${(h.tags||[]).length?`<div style="margin-top:4px">${h.tags.map(t=>`<span class="tag">${esc(t)}</span>`).join('')}</div>`:''}
       ${(h.matches||[]).map(m=>`<div style="margin-top:6px;background:var(--surface-3);padding:4px 8px;border-radius:3px;font-size:11px">
         <span style="color:var(--text-3)">@${m.offset}: </span><code style="color:var(--danger)">${(m.matched||'').replace(/</g,'&lt;')}</code>
       </div>`).join('')}

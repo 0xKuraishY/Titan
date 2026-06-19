@@ -1,6 +1,34 @@
 """
-TITAN SUITE V3 — Flask Application
-SOC/DFIR Evidence Analysis Platform
+TITAN SUITE V3 — Application Flask
+=================================
+Plateforme SOC / DFIR d'analyse de preuves forensiques.
+
+Vue d'ensemble
+--------------
+Un collecteur (PowerShell/Bash, dossier ``collectors/``) produit une archive ZIP
+structurée d'artefacts d'un poste. Cette archive est :
+  1. uploadée via ``/forensic/upload`` (ou l'alias agent ``/api/upload_evidence``) ;
+  2. chiffrée au repos avec Fernet, puis stockée dans ``instance/storage`` ;
+  3. analysée automatiquement : scan YARA, score IOC et score comportemental ;
+  4. consultée dans le viewer forensique, avec attribution APT et assistant IA.
+
+Organisation du fichier (repérez les bandeaux ``────`` ci-dessous)
+  - CONFIGURATION    : chemins, clés, base, logging, sécurité globale
+  - RATE LIMITING    : protection anti-bruteforce du login
+  - CSRF / HEADERS   : protections transverses appliquées à chaque requête
+  - MODELS           : modèles SQLAlchemy (User, Machine, IOC, YaraRule, ...)
+  - HELPERS          : extraction ZIP, scoring, contrôle d'accès, anti-SSRF
+  - ROUTES           : auth, dashboard, forensic, API JSON, admin, settings
+  - BOOTSTRAP        : données par défaut seedées au premier lancement
+
+Sécurité (voir aussi le README)
+  - Auth + RBAC (admin/analyst), 2FA TOTP, rate-limiting login.
+  - CSRF : jeton sur les formulaires HTML + contrôle same-origin sur les API JSON.
+  - Anti-SSRF sur les webhooks sortants, échappement anti-XSS côté viewer.
+  - Preuves chiffrées au repos (Fernet) ; en-têtes de sécurité HTTP.
+
+NB : ``app.py`` se lance en développement (serveur Flask). En production, utiliser
+``wsgi.py`` derrière un serveur WSGI (waitress/gunicorn). Voir le README.
 """
 
 import os, json, re, uuid, ast, hashlib, logging, secrets
@@ -71,6 +99,9 @@ app.config['CANARY_FOLDER']       = _p('instance', 'canary')
 app.config['MAX_CONTENT_LENGTH']  = 512 * 1024 * 1024
 app.config['SESSION_COOKIE_HTTPONLY'] = True
 app.config['SESSION_COOKIE_SAMESITE'] = 'Lax'
+# Secure cookie only when served over HTTPS (set TITAN_HTTPS=1 in production).
+# Leaving it off by default keeps local HTTP development working.
+app.config['SESSION_COOKIE_SECURE'] = os.environ.get('TITAN_HTTPS', '') in ('1', 'true', 'True')
 
 log_fmt = logging.Formatter('[%(asctime)s] %(levelname)s %(name)s: %(message)s')
 handler = RotatingFileHandler(_p('instance', 'titan.log'), maxBytes=5_000_000, backupCount=5)
@@ -82,10 +113,19 @@ CONFIG_FILE = _p('instance', 'config.json')
 DEFAULT_DB  = 'sqlite:///' + _p('instance', 'titan.db').replace('\\', '/')
 
 def get_db_uri():
+    """Résout l'URI de la base.
+    Pour SQLite, on recalcule TOUJOURS le chemin relatif à BASE_DIR afin que
+    le projet reste portable même s'il est déplacé/renommé (un db_uri SQLite
+    absolu stocké dans config.json devient sinon invalide). Les bases externes
+    (postgresql://, mysql://...) sont conservées telles quelles."""
     if os.path.exists(CONFIG_FILE):
         try:
             with open(CONFIG_FILE) as f:
-                return json.load(f).get('db_uri', DEFAULT_DB)
+                cfg = json.load(f)
+            uri = cfg.get('db_uri', DEFAULT_DB)
+            if uri.startswith('sqlite:'):
+                return DEFAULT_DB
+            return uri
         except Exception:
             pass
     return DEFAULT_DB
@@ -138,23 +178,86 @@ def _validate_csrf(token):
         str(token), str(session.get('csrf_token', ''))
     )
 
+def _is_safe_external_url(url: str) -> bool:
+    """Anti-SSRF : autorise seulement http/https vers une IP publique.
+    Bloque loopback, IP privées, link-local et réservées."""
+    import socket, ipaddress
+    from urllib.parse import urlparse
+    try:
+        parsed = urlparse(url)
+        if parsed.scheme not in ('http', 'https') or not parsed.hostname:
+            return False
+        # Résoudre tous les enregistrements et vérifier chaque IP
+        infos = socket.getaddrinfo(parsed.hostname, None)
+        for info in infos:
+            ip = ipaddress.ip_address(info[4][0])
+            if (ip.is_private or ip.is_loopback or ip.is_link_local
+                    or ip.is_reserved or ip.is_multicast or ip.is_unspecified):
+                return False
+        return True
+    except Exception:
+        return False
+
 # Endpoints exempt from CSRF (JSON APIs protected by login_required, canary is public)
 # upload_evidence_alias is exempt: multipart/form-data from PS1 agent + JS fetch (protected by login_required)
 _CSRF_EXEMPT = {'canary_trigger', 'static', 'login', 'setup', 'logout', 'upload_evidence_alias'}
 
+def _same_origin() -> bool:
+    """Vérifie que la requête provient du même hôte (anti-CSRF pour les API JSON)."""
+    origin = request.headers.get('Origin')
+    if origin:
+        from urllib.parse import urlparse
+        return urlparse(origin).netloc == request.host
+    # Pas d'Origin (ex. requête same-origin ancienne) : on retombe sur le Referer
+    referer = request.headers.get('Referer')
+    if referer:
+        from urllib.parse import urlparse
+        return urlparse(referer).netloc == request.host
+    # Ni Origin ni Referer : refuser pour une requête mutante JSON
+    return False
+
 @app.before_request
 def csrf_protect():
-    if request.method == 'POST' and request.endpoint not in _CSRF_EXEMPT:
-        # JSON APIs: exempt (protected by login_required + session auth)
-        if request.is_json:
+    if request.method in ('POST', 'PUT', 'DELETE', 'PATCH') and request.endpoint not in _CSRF_EXEMPT:
+        # JSON/API: protégées par login_required + vérification d'origine same-site
+        if request.is_json or request.path.startswith('/api/'):
+            if not _same_origin():
+                abort(403)
             return
         token = request.form.get('csrf_token')
         if not _validate_csrf(token):
             abort(403)
 
+@app.after_request
+def set_security_headers(resp):
+    resp.headers['X-Content-Type-Options'] = 'nosniff'
+    resp.headers['X-Frame-Options']        = 'DENY'
+    resp.headers['Referrer-Policy']        = 'strict-origin-when-cross-origin'
+    resp.headers['X-XSS-Protection']       = '1; mode=block'
+    return resp
+
 # ─────────────────────────────────────────────────────────────────────────────
-# MODELS
+# MODELS — schéma SQLAlchemy
 # ─────────────────────────────────────────────────────────────────────────────
+# Panorama des entités :
+#   User          : comptes analystes/admins (auth, 2FA, rôle, accès machines)
+#   Tenant        : organisation/client cloisonnant les machines (multi-tenant)
+#   Machine       : un poste analysé (archive chiffrée + scores + attribution)
+#   AnalystNote   : notes libres d'un analyste sur une machine
+#   IOC           : indicateurs de compromission (manuels ou issus des feeds)
+#   Script/Version: collecteurs téléchargeables et leurs versions
+#   Settings      : clés/valeurs de configuration (ex. clés API) persistées
+#   ThreatActor   : base d'acteurs APT pour l'attribution
+#   YaraRule/Hit  : règles YARA et leurs correspondances par machine
+#   ThreatFeed    : sources de threat intel pullées périodiquement
+#   SandboxResult : verdicts de sandbox (VirusTotal...) par hash
+#   HuntQuery     : requêtes de threat hunting réutilisables
+#   CanaryToken   : honeytokens et leur état de déclenchement
+#   ContactMessage: messages du formulaire de contact public
+#
+# Tables d'association (relations N-N) :
+#   machine_access : quelles machines un utilisateur (non-admin) peut consulter
+#   user_tenants   : rattachement explicite utilisateur ↔ tenant
 machine_access = db.Table(
     'machine_access',
     db.Column('user_id',    db.Integer, db.ForeignKey('user.id'),    primary_key=True),
@@ -594,6 +697,23 @@ def _compute_behavioral_score(machine_text: str) -> tuple[int, list]:
         reasons.append(("Interpréteurs scriptés lancés par root/SYSTEM", 20))
     return min(100, score), reasons
 
+def _compute_threat_score(machine_text: str, machine_id: int) -> int:
+    """Score IOC (0-100) basé sur les IOC actifs présents dans les données
+    et les hits YARA déjà enregistrés pour la machine."""
+    if not machine_text:
+        return 0
+    score      = 0
+    haystack   = machine_text.lower()
+    sev_points = {'critical': 30, 'high': 20, 'medium': 10, 'low': 5}
+    for ioc in IOC.query.filter_by(is_active=True).all():
+        val = (ioc.value or '').strip().lower()
+        if val and val in haystack:
+            score += sev_points.get((ioc.severity or 'medium').lower(), 10)
+    for h in YaraHit.query.filter_by(machine_id=machine_id).all():
+        sev = (h.rule.severity if h.rule else 'medium').lower()
+        score += sev_points.get(sev, 10)
+    return min(100, score)
+
 # ─────────────────────────────────────────────────────────────────────────────
 # HOOKS
 # ─────────────────────────────────────────────────────────────────────────────
@@ -644,6 +764,9 @@ def index():
 
 @app.route('/setup', methods=['GET', 'POST'])
 def setup():
+    """Assistant de première installation : crée le compte admin + la config.
+    Accessible uniquement tant qu'aucun utilisateur n'existe ; redirige ensuite
+    vers le login."""
     if os.path.exists(CONFIG_FILE):
         try:
             if User.query.first():
@@ -674,6 +797,8 @@ def setup():
 
 @app.route('/login', methods=['GET', 'POST'])
 def login():
+    """Authentification en deux étapes : identifiants, puis code TOTP si la 2FA
+    est activée. Protégé par rate-limiting (voir ``_check_rate_limit``)."""
     if current_user.is_authenticated:
         return redirect(url_for('dashboard'))
     if request.method == 'POST':
@@ -700,6 +825,7 @@ def login():
                 return render_template('auth/login.html', ask_2fa=True)
             u.last_login = datetime.now(timezone.utc)
             db.session.commit()
+            _login_attempts.pop(ip, None)
             login_user(u)
             app.logger.info(f"LOGIN 2FA OK: {u.username} from {ip}")
             return redirect(url_for('dashboard'))
@@ -712,6 +838,7 @@ def login():
                 return render_template('auth/login.html', ask_2fa=True)
             u.last_login = datetime.now(timezone.utc)
             db.session.commit()
+            _login_attempts.pop(ip, None)
             login_user(u)
             app.logger.info(f"LOGIN OK: {u.username} from {ip}")
             return redirect(url_for('dashboard'))
@@ -747,6 +874,8 @@ def change_password():
 @app.route('/dashboard')
 @login_required
 def dashboard():
+    """Tableau de bord : compteurs globaux, machines récentes, machines à haut
+    risque et répartition des scores de menace."""
     nb_mach   = Machine.query.count()
     nb_ten    = Tenant.query.count()
     nb_iocs   = IOC.query.filter_by(is_active=True).count()
@@ -815,6 +944,9 @@ def forensic_delete(machine_uuid):
 @app.route('/forensic/upload', methods=['POST'])
 @login_required
 def forensic_upload():
+    """Réception d'une archive de preuves : résout/crée le tenant, chiffre et
+    stocke l'archive, extrait les métadonnées (hostname/OS/plateforme) depuis le
+    ZIP, crée la machine puis lance l'analyse automatique."""
     try:
         # Support both field naming conventions
         tenant_id   = request.form.get('tenant_id')
@@ -926,6 +1058,8 @@ def forensic_upload():
         return jsonify({'error': str(e)}), 500
 
 def _analyze_machine(machine):
+    """Pipeline d'analyse post-upload : scan YARA, score comportemental et score
+    IOC. Chaque étape est isolée pour qu'une erreur n'interrompe pas les autres."""
     try:
         text = _get_machine_text(machine)
         if not text:
@@ -939,6 +1073,10 @@ def _analyze_machine(machine):
             machine.behavioral_score = bscore
         except Exception as e:
             app.logger.error(f"Behavioral score error: {e}")
+        try:
+            machine.threat_score = _compute_threat_score(text, machine.id)
+        except Exception as e:
+            app.logger.error(f"Threat score error: {e}")
         db.session.commit()
     except Exception as e:
         app.logger.error(f"_analyze_machine error: {e}")
@@ -1230,6 +1368,8 @@ def api_yara_scan(machine_uuid):
         db.session.commit()
         text = _get_machine_text(m)
         hits = scan_machine_data(text, db, YaraRule, YaraHit, m.id)
+        m.threat_score = _compute_threat_score(text, m.id)
+        db.session.commit()
         return jsonify({'ok': True, 'hit_count': len(hits), 'hits': [
             {'rule': h['rule_name'], 'severity': h['severity'], 'count': h['count']} for h in hits
         ]})
@@ -1521,13 +1661,18 @@ def api_canary_create():
         description = data.get('description', '')
         if not name:
             return jsonify({'error': 'Nom requis'}), 400
+        webhook_url = (data.get('webhook_url', '') or '').strip()
+        if webhook_url and not _is_safe_external_url(webhook_url):
+            return jsonify({'error': 'Webhook URL invalide ou non autorisée (interne/SSRF)'}), 400
         token_uuid = str(uuid.uuid4())
-        file_path  = None
         canary     = CanaryToken(
             token_uuid  = token_uuid, name=name, token_type=token_type,
-            description = description, webhook_url=data.get('webhook_url', ''),
+            description = description, webhook_url=webhook_url,
             created_by  = current_user.id,
         )
+        # Génère un fichier-leurre (honeytoken). Son contenu est volontairement
+        # factice : il n'a de valeur que pour piéger un attaquant qui l'ouvrirait.
+        # Personnalisez ces gabarits selon votre scénario de détection.
         if token_type == 'word':
             content = f"[CANARY DOCUMENT]\nToken: {token_uuid}\nFichier: {name}.docx\n"
             fname   = secure_filename(f"confidentiel_{name.replace(' ','_')}.txt")
@@ -1536,7 +1681,9 @@ def api_canary_create():
                 f_out.write(content)
             canary.file_path = fname
         elif token_type == 'passwords':
-            content = f"# Mots de passe - CONFIDENTIEL\n# Token: {token_uuid}\n\nadmin_vpn: Sup3rS3cr3tVPN!\n"
+            # Identifiant-leurre neutre (placeholder, à adapter avant déploiement réel).
+            content = (f"# Identifiants - CONFIDENTIEL\n# Token: {token_uuid}\n\n"
+                       f"service_account: <decoy-credential-replace-me>\n")
             fname   = secure_filename(f"passwords_{name.replace(' ','_')}.txt")
             fpath   = os.path.join(app.config['CANARY_FOLDER'], fname)
             with open(fpath, 'w') as f_out:
@@ -1546,7 +1693,7 @@ def api_canary_create():
         db.session.commit()
         trigger_url = url_for('canary_trigger', token_uuid=token_uuid, _external=True)
         return jsonify({'ok': True, 'token_uuid': token_uuid,
-                       'trigger_url': trigger_url, 'file_path': file_path})
+                       'trigger_url': trigger_url, 'file_path': canary.file_path})
     except Exception as e:
         app.logger.error(f"canary_create: {e}")
         return jsonify({'error': str(e)}), 500
@@ -1565,9 +1712,9 @@ def canary_trigger(token_uuid):
             app.logger.warning(f"CANARY TRIGGERED: {token.name} ({token_uuid}) from {request.remote_addr}")
             if token.webhook_url:
                 try:
-                    # Validate webhook URL is http/https
-                    if not token.webhook_url.startswith(('http://', 'https://')):
-                        raise ValueError("Invalid webhook URL scheme")
+                    # Validate webhook URL (anti-SSRF: public http/https only)
+                    if not _is_safe_external_url(token.webhook_url):
+                        raise ValueError("Webhook URL refusée (SSRF/scheme)")
                     payload = json.dumps({
                         'event': 'canary_triggered', 'name': token.name,
                         'uuid': token_uuid, 'ip': request.remote_addr,
@@ -1741,7 +1888,7 @@ def admin_action(user_id, action):
                 u.role = 'analyst'
                 flash(f"{u.username} rétrogradé analyste", "success")
         elif action == 'reset_pass':
-            new_pass = "Titan_Reset_" + str(u.id) + "!"
+            new_pass = "Titan-" + secrets.token_urlsafe(9)
             u.password = generate_password_hash(new_pass, method='pbkdf2:sha256')
             u.must_change_password = True
             flash(f"MDP reset → {new_pass} (chgt requis)", "success")
@@ -1770,6 +1917,19 @@ def profile():
     img.save(buf)
     qr_code = b64encode(buf.getvalue()).decode()
     if request.method == 'POST':
+        # Upload d'avatar
+        avatar = request.files.get('avatar')
+        if avatar and avatar.filename:
+            ext = os.path.splitext(avatar.filename)[1].lower()
+            if ext not in ('.png', '.jpg', '.jpeg', '.gif', '.webp'):
+                flash('Format image non supporté (png/jpg/gif/webp)', 'error')
+                return redirect(url_for('profile'))
+            fname = secure_filename(f"user_{current_user.id}{ext}")
+            avatar.save(os.path.join(app.config['UPLOAD_FOLDER'], fname))
+            current_user.profile_pic = fname
+            db.session.commit()
+            flash('Photo de profil mise à jour', 'success')
+            return redirect(url_for('profile'))
         if 'activate_2fa' in request.form:
             if totp.verify(request.form.get('otp_code', '')):
                 current_user.is_2fa_enabled = True
@@ -1830,6 +1990,121 @@ def update_script_desc(script_id):
         flash(str(e), "error")
     return redirect(url_for('downloads'))
 
+@app.route('/api/get_code/<int:version_id>')
+@login_required
+def api_get_code(version_id):
+    """Renvoie le code source d'une version de script (lecture seule)."""
+    try:
+        v = db.session.get(ScriptVersion, version_id)
+        if not v:
+            return jsonify({'error': 'Version introuvable'}), 404
+        safe_rel = os.path.normpath(v.file_path).replace('\\', '/')
+        # Empêcher la traversée de répertoire
+        if safe_rel.startswith('..') or os.path.isabs(safe_rel):
+            return jsonify({'error': 'Chemin invalide'}), 400
+        path = _p('static', *safe_rel.split('/'))
+        if not os.path.exists(path):
+            return jsonify({'error': 'Fichier introuvable'}), 404
+        with open(path, 'r', encoding='utf-8', errors='replace') as f:
+            return jsonify({'ok': True, 'code': f.read()[:500_000]})
+    except Exception as e:
+        app.logger.error(f"api_get_code: {e}")
+        return jsonify({'error': str(e)}), 500
+
+@app.route('/admin/script/upload_version/<int:script_id>', methods=['POST'])
+@login_required
+@admin_required
+def upload_script_version(script_id):
+    """Déploie une nouvelle version de script (fichier uploadé ou éditeur de code)."""
+    try:
+        script = db.session.get(Script, script_id)
+        if not script:
+            flash('Script introuvable', 'error')
+            return redirect(url_for('downloads'))
+        version  = request.form.get('version', '').strip() or '1.0'
+        note     = request.form.get('note', '')
+        tutorial = request.form.get('tutorial', '')
+        up_type  = request.form.get('upload_type', 'file')
+        ext      = '.sh' if 'nix' in (script.slug or '') else '.ps1'
+
+        subdir = os.path.join(app.config['SCRIPTS_FOLDER'], script.slug)
+        os.makedirs(subdir, exist_ok=True)
+        base_name = secure_filename(f"{script.slug}_{version}{ext}")
+
+        if up_type == 'editor':
+            code = request.form.get('code_content', '')
+            if not code.strip():
+                flash('Code vide', 'error')
+                return redirect(url_for('downloads'))
+            with open(os.path.join(subdir, base_name), 'w', encoding='utf-8') as f:
+                f.write(code)
+        else:
+            f = request.files.get('file')
+            if not f or not f.filename:
+                flash('Fichier requis', 'error')
+                return redirect(url_for('downloads'))
+            if not f.filename.lower().endswith(('.ps1', '.sh')):
+                flash('Extension non autorisée (.ps1 / .sh)', 'error')
+                return redirect(url_for('downloads'))
+            f.save(os.path.join(subdir, base_name))
+
+        ver = ScriptVersion(
+            version_number   = version,
+            file_path        = f"scripts/{script.slug}/{base_name}",
+            admin_note       = note,
+            tutorial_content = tutorial,
+            script_id        = script.id,
+        )
+        db.session.add(ver)
+        db.session.commit()
+        flash(f'Version {version} déployée', 'success')
+    except Exception as e:
+        app.logger.error(f"upload_script_version: {e}")
+        db.session.rollback()
+        flash(str(e), 'error')
+    return redirect(url_for('downloads'))
+
+@app.route('/admin/script/delete_version/<int:version_id>', methods=['POST'])
+@login_required
+@admin_required
+def delete_script_version(version_id):
+    try:
+        v = db.session.get(ScriptVersion, version_id)
+        if not v:
+            flash('Version introuvable', 'error')
+            return redirect(url_for('downloads'))
+        # Supprimer le fichier physique (sécurisé contre la traversée)
+        safe_rel = os.path.normpath(v.file_path).replace('\\', '/')
+        if not safe_rel.startswith('..') and not os.path.isabs(safe_rel):
+            path = _p('static', *safe_rel.split('/'))
+            if os.path.exists(path):
+                os.remove(path)
+        db.session.delete(v)
+        db.session.commit()
+        flash('Version supprimée', 'success')
+    except Exception as e:
+        app.logger.error(f"delete_script_version: {e}")
+        db.session.rollback()
+        flash(str(e), 'error')
+    return redirect(url_for('downloads'))
+
+@app.route('/admin/script/toggle_lock/<int:version_id>', methods=['POST'])
+@login_required
+@admin_required
+def toggle_script_lock(version_id):
+    try:
+        v = db.session.get(ScriptVersion, version_id)
+        if not v:
+            flash('Version introuvable', 'error')
+            return redirect(url_for('downloads'))
+        v.is_locked = not v.is_locked
+        db.session.commit()
+        flash(('Version verrouillée' if v.is_locked else 'Version déverrouillée'), 'success')
+    except Exception as e:
+        app.logger.error(f"toggle_script_lock: {e}")
+        flash(str(e), 'error')
+    return redirect(url_for('downloads'))
+
 @app.route('/api/upload_evidence', methods=['POST'])
 @login_required
 def upload_evidence_alias():
@@ -1867,6 +2142,25 @@ def _create_defaults():
         ]:
             db.session.add(Script(name=s_data[0], slug=s_data[1], icon=s_data[2],
                                   color=s_data[3], description=s_data[4]))
+        db.session.flush()
+    # Associer les versions aux fichiers présents (idempotent : fonctionne aussi
+    # sur une DB existante qui aurait des Scripts sans aucune version).
+    version_seed = {
+        'titan_win': [('V3', 'scripts/titan_win/titan_win_V3.ps1'),
+                      ('V1', 'scripts/titan_win/titan_win_V1.ps1')],
+        'titan_nix': [('V3', 'scripts/titan_nix/titan_nix_V3.sh'),
+                      ('V1', 'scripts/titan_nix/titan_nix_V1.sh')],
+    }
+    for slug, versions in version_seed.items():
+        sc = Script.query.filter_by(slug=slug).first()
+        if not sc:
+            continue
+        for vnum, rel in versions:
+            exists = ScriptVersion.query.filter_by(script_id=sc.id, file_path=rel).first()
+            if not exists and os.path.exists(_p('static', *rel.split('/'))):
+                db.session.add(ScriptVersion(
+                    version_number=vnum, file_path=rel,
+                    admin_note=f'Collecteur {slug} {vnum}', script_id=sc.id))
     if not IOC.query.first():
         for ioc_data in [
             ('string', 'mimikatz', 'Credential dumping tool', 'critical'),

@@ -1,0 +1,22 @@
+# TITAN Suite V3 — dépendances Python
+# Installation : pip install -r requirements.txt
+
+Flask==3.1.3
+Flask-Login==0.6.3
+Flask-SQLAlchemy==3.1.1
+SQLAlchemy==2.0.49
+Werkzeug==3.1.8
+Jinja2==3.1.6
+cryptography==48.0.0
+pyotp==2.9.0
+qrcode==8.2
+pillow==12.2.0
+
+# Optionnel : pull automatique des threat feeds toutes les 6h.
+# Sans ce paquet, le pull manuel reste disponible (fallback propre).
+APScheduler==3.10.4
+
+# Serveur WSGI de production (recommandé sous Windows). Voir wsgi.py.
+# Sous Linux, vous pouvez préférer : gunicorn
+waitress==3.0.0
+
