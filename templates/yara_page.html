@@ -28,11 +28,17 @@
 
         <div id="rules-list" style="flex: 1; overflow-y: auto;"></div>
 
-        <div style="padding: 10px; border-top: 1px solid var(--border);">
+        <div style="padding: 10px; border-top: 1px solid var(--border); display:flex; flex-direction:column; gap:8px;">
             <button onclick="newRule()" class="btn btn-primary btn-block">
                 <i class="fa-solid fa-plus"></i>
                 {{ 'New rule' if lang=='en' else 'Nouvelle règle' }}
             </button>
+            {% if current_user.role == 'admin' %}
+            <button onclick="importGithub(this)" class="btn btn-ghost btn-block" title="Elastic, Florian Roth, Yara-Rules">
+                <i class="fa-brands fa-github"></i>
+                {{ 'Import from GitHub' if lang=='en' else 'Importer depuis GitHub' }}
+            </button>
+            {% endif %}
         </div>
     </div>
 
@@ -158,12 +164,12 @@ function newRule() {
 
 async function saveRule() {
     const name = document.getElementById('fn').value.trim();
-    if (!name) { alert('{{ "Name required" if lang=="en" else "Nom requis" }}'); return; }
+    if (!name) { toast('{{ "Name required" if lang=="en" else "Nom requis" }}', 'error'); return; }
     const p = { name, severity: document.getElementById('fs').value, description: document.getElementById('fd').value, tags: document.getElementById('ft').value.split(',').map(t => t.trim()).filter(Boolean), content: document.getElementById('yara-editor').value };
     const r = await fetch('/api/yara/rules', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(p) });
     const d = await r.json();
-    if (d.ok) { await load(); if (d.id) sel(d.id); }
-    else alert('{{ "Error:" if lang=="en" else "Erreur :" }} ' + d.error);
+    if (d.ok) { toast('{{ "Rule saved" if lang=="en" else "Règle enregistrée" }}', 'success'); await load(); if (d.id) sel(d.id); }
+    else toast('{{ "Error:" if lang=="en" else "Erreur :" }} ' + (d.error||''), 'error');
 }
 
 async function toggleRule() {
@@ -174,7 +180,9 @@ async function toggleRule() {
 }
 
 async function deleteRule() {
-    if (!cur || !confirm('{{ "Delete this rule?" if lang=="en" else "Supprimer cette règle ?" }}')) return;
+    if (!cur) return;
+    const ok = await titanConfirm('{{ "Delete this rule?" if lang=="en" else "Supprimer cette règle ?" }}');
+    if (!ok) return;
     const r = await fetch(`/api/yara/rules/${cur}`, { method: 'DELETE' });
     const d = await r.json();
     if (d.ok) {
@@ -184,6 +192,21 @@ async function deleteRule() {
         document.getElementById('ed-title').textContent = '{{ "Select a rule" if lang=="en" else "Sélectionner une règle" }}';
         await load();
     }
+}
+
+async function importGithub(btn) {
+    const ok = await titanConfirm({ danger:false, title:'{{ "Import YARA rules" if lang=="en" else "Importer des règles YARA" }}',
+        message:'{{ "Fetch and import hundreds of rules from Elastic, Florian Roth and Yara-Rules?" if lang=="en" else "Récupérer et importer des centaines de règles depuis Elastic, Florian Roth et Yara-Rules ?" }}',
+        okText:'{{ "Import" if lang=="en" else "Importer" }}' });
+    if (!ok) return;
+    const old = btn.innerHTML; btn.disabled = true; btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> {{ "Importing…" if lang=="en" else "Import…" }}';
+    try {
+        const r = await fetch('/api/yara/import', { method:'POST', headers:{'Content-Type':'application/json'}, body:'{}' });
+        const d = await r.json();
+        if (d.ok) { toast(`+${d.added} {{ "rules imported" if lang=="en" else "règles importées" }} (${d.sources} sources)`, 'success'); await load(); }
+        else toast(d.error || 'Erreur', 'error');
+    } catch(e) { toast('{{ "Network error" if lang=="en" else "Erreur réseau" }}', 'error'); }
+    finally { btn.disabled = false; btn.innerHTML = old; }
 }
 
 document.addEventListener('keydown', e => { if (e.ctrlKey && e.key === 's') { e.preventDefault(); saveRule(); } });

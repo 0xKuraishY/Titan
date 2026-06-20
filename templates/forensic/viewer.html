@@ -474,7 +474,7 @@
   <div id="ai-panel">
     <div id="ai-panel-header">
       <h3><i class="fa-solid fa-robot" style="margin-right:6px"></i>TITAN AI Analyst</h3>
-      <button style="background:none;border:none;color:var(--text-3);cursor:pointer;font-size:18px" onclick="toggleAI()">✕</button>
+      <button style="background:none;border:none;color:var(--text-3);cursor:pointer;font-size:20px;padding:0 4px;line-height:1" onclick="closeAIPanel()" title="Fermer (Échap)">✕</button>
     </div>
     <div style="padding:8px 12px;border-bottom:1px solid var(--border);display:flex;gap:4px">
       <button class="mode-btn active" onclick="setAIMode('triage',this)">⚡ Triage</button>
@@ -499,7 +499,7 @@
 
 {# Detail panel #}
 <div id="detail-panel" class="detail-panel">
-  <button onclick="document.getElementById('detail-panel').classList.remove('open')" style="background:none;border:none;color:var(--text-3);cursor:pointer;font-size:18px;float:right">✕</button>
+  <button onclick="closeDetail()" style="background:none;border:none;color:var(--text-3);cursor:pointer;font-size:20px;float:right;line-height:1" title="Fermer (Échap)">✕</button>
   <div id="detail-content" style="clear:both;margin-top:8px"></div>
 </div>
 {% endblock %}
@@ -730,7 +730,7 @@ async function loadIOCs(){
   try{const r=await fetch('/api/iocs');const d=await r.json();if(d.ok)S.iocs=d.iocs;}catch(e){}
 }
 async function runIOCScan(){
-  await loadIOCs();if(!S.rawData){alert('Données non chargées');return;}
+  await loadIOCs();if(!S.rawData){toast('Données non chargées','error');return;}
   const rawLow=S.rawData.toLowerCase();const hits=[];
   for(const ioc of S.iocs){
     if(!ioc.value)continue;
@@ -764,8 +764,8 @@ async function runYaraScan(){
   const btn=event&&event.target;if(btn){btn.disabled=true;btn.textContent='Scan…';}
   try{
     const r=await fetch(`/api/yara/scan/${S.uuid}`,{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});const d=await r.json();
-    if(d.ok){alert(`YARA: ${d.hit_count} règle(s) matchée(s)`);await loadYaraHits();}
-    else alert('Erreur: '+d.error);
+    if(d.ok){toast(`YARA : ${d.hit_count} règle(s) matchée(s)`, d.hit_count?'success':'info');await loadYaraHits();}
+    else toast('Erreur : '+(d.error||''),'error');
   }finally{if(btn){btn.disabled=false;btn.textContent='🔍 YARA Scan';}}
 }
 function renderYara(){
@@ -920,23 +920,23 @@ function renderHunt(qs){
   </div>`).join('');
 }
 function applyHunt(pattern){
-  if(!S.rawData){alert('Données non chargées');return;}
+  if(!S.rawData){toast('Données non chargées','error');return;}
   try{
     const re=new RegExp(pattern,'gi');
     const matches=[...S.rawData.matchAll(re)].slice(0,50);
-    if(!matches.length){alert('Aucune correspondance');return;}
+    if(!matches.length){toast('Aucune correspondance','info');return;}
     const results=matches.map(m=>{const ctx=S.rawData.substring(Math.max(0,m.index-60),m.index+pattern.length+80);return`• …${ctx.replace(/</g,'&lt;').substring(0,160)}…`;}).join('\n');
     const w=window.open('','_blank','width=900,height=600');
     w.document.write(`<html><body style="background:var(--bg,#eeece6);color:var(--text-1,#0e0d0b);font-family:monospace;padding:20px">
       <h2>Hunt Results (${matches.length} correspondances)</h2>
       <pre style="white-space:pre-wrap;font-size:12px">${results}</pre></body></html>`);
-  }catch(e){alert('Pattern invalide: '+e.message);}
+  }catch(e){toast('Pattern invalide : '+e.message,'error');}
 }
 
 async function submitNote(){
   const content=document.getElementById('note-content').value.trim();
   const tag=document.getElementById('note-tag').value;
-  if(!content){alert('Contenu vide');return;}
+  if(!content){toast('Contenu vide','error');return;}
   try{
     const r=await fetch('/api/note',{method:'POST',headers:{'Content-Type':'application/json'},
       body:JSON.stringify({machine_id:S.id,content,tag})});
@@ -951,25 +951,36 @@ async function submitNote(){
       const c=document.getElementById('notes-container');
       const empty=c.querySelector('.empty');if(empty)empty.remove();
       c.insertBefore(div,c.firstChild);
-    }else alert('Erreur: '+d.error);
-  }catch(e){alert('Erreur: '+e.message);}
+      toast('Note ajoutée','success');
+    }else toast('Erreur : '+(d.error||''),'error');
+  }catch(e){toast('Erreur : '+e.message,'error');}
 }
 
 async function sandbox(hash){
-  if(!confirm(`Soumettre ${hash.substring(0,16)}… à VirusTotal?`))return;
+  if(!(await titanConfirm({danger:false,title:'VirusTotal',message:`Soumettre ${hash.substring(0,16)}… à VirusTotal ?`})))return;
   try{
     const r=await fetch('/api/sandbox/submit',{method:'POST',headers:{'Content-Type':'application/json'},
       body:JSON.stringify({hash,sandbox:'virustotal'})});
     const d=await r.json();
-    if(d.ok)alert(`VT: ${d.verdict==='malicious'?'🔴 MALVEILLANT '+d.malicious+'/'+d.total:d.verdict==='not_found'?'⚪ Inconnu':'🟢 CLEAN'}\nRapport: ${d.report_url||''}`);
-    else alert('Erreur: '+d.error);
-  }catch(e){alert('Erreur: '+e.message);}
+    if(d.ok)toast(`VT : ${d.verdict==='malicious'?'🔴 MALVEILLANT '+d.malicious+'/'+d.total:d.verdict==='not_found'?'⚪ Inconnu':'🟢 CLEAN'}`, d.verdict==='malicious'?'error':'success');
+    else toast('Erreur : '+(d.error||''),'error');
+  }catch(e){toast('Erreur : '+e.message,'error');}
 }
 
 let aiOpen=false;
-function toggleAI(){aiOpen=!aiOpen;document.getElementById('ai-panel').classList.toggle('open',aiOpen);}
+function openAIPanel(){
+  aiOpen=true;
+  document.getElementById('ai-panel').classList.add('open');
+  // Message d'accueil si le panneau est vide (évite l'effet "barre vide")
+  const msgs=document.getElementById('ai-messages');
+  if(msgs && !msgs.children.length){
+    msgs.innerHTML=`<div class="ai-msg assistant">👋 Assistant TITAN. Choisissez un mode ci-dessus (⚡ Triage, 💬 Chat, 📄 Rapport) puis « Envoyer à Claude ».<br><span style="color:var(--text-3);font-size:11px">Nécessite une clé API Claude configurée dans Paramètres.</span></div>`;
+  }
+}
+function closeAIPanel(){ aiOpen=false; document.getElementById('ai-panel').classList.remove('open'); }
+function toggleAI(){ aiOpen ? closeAIPanel() : openAIPanel(); }
 function openAI(mode,q){
-  if(!aiOpen)toggleAI();
+  openAIPanel();
   const modeMap={triage:0,chat:1,rapport:2};
   const btns=document.querySelectorAll('.mode-btn');
   const idx=modeMap[mode]||0;
@@ -1022,5 +1033,18 @@ function dlReport(fmt){
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([content],{type}));
   a.download=`titan_rapport_${S.uuid.substring(0,8)}.${ext}`;a.click();
 }
+
+function closeDetail(){ document.getElementById('detail-panel').classList.remove('open'); }
+
+// Échap ferme les panneaux latéraux ; clic en dehors du panneau IA le ferme aussi.
+document.addEventListener('keydown', e=>{
+  if(e.key==='Escape'){ closeAIPanel(); closeDetail(); }
+});
+document.addEventListener('mousedown', e=>{
+  const ai=document.getElementById('ai-panel');
+  if(aiOpen && ai && !ai.contains(e.target) && !e.target.closest('[onclick*="openAI"],[onclick*="toggleAI"]')){
+    closeAIPanel();
+  }
+});
 </script>
 {% endblock %}

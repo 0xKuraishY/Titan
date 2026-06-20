@@ -1,0 +1,95 @@
+{% extends "base.html" %}
+{% block title %}{{ 'API Tokens' if lang=='en' else 'Jetons API' }}{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <div class="page-title">{{ 'API Tokens' if lang=='en' else 'Jetons API' }}</div>
+        <div class="page-subtitle">{{ 'Machine-to-machine access for SIEM / SOAR / scripts' if lang=='en' else 'Accès machine-à-machine pour SIEM / SOAR / scripts' }}</div>
+    </div>
+</div>
+
+{% if new_token %}
+<!-- Jeton fraîchement créé : affiché UNE seule fois -->
+<div class="card" style="margin-bottom:14px;border-color:var(--success);">
+    <div class="card-body" style="display:flex;align-items:center;gap:14px;">
+        <i class="fa-solid fa-circle-check" style="color:var(--success);font-size:20px;"></i>
+        <div style="flex:1;">
+            <div style="font-weight:700;color:var(--text-1);margin-bottom:6px;">{{ 'Copy this token now — it will never be shown again.' if lang=='en' else 'Copiez ce jeton maintenant — il ne sera plus jamais affiché.' }}</div>
+            <code id="new-token" style="display:block;background:var(--surface-3);border:1px solid var(--border);padding:10px 12px;border-radius:3px;font-size:12px;word-break:break-all;color:var(--accent);">{{ new_token }}</code>
+        </div>
+        <button onclick="navigator.clipboard.writeText(document.getElementById('new-token').textContent).then(()=>toast('{{ "Copied" if lang=="en" else "Copié" }}','success'))" class="btn btn-primary"><i class="fa-solid fa-copy"></i> {{ 'Copy' if lang=='en' else 'Copier' }}</button>
+    </div>
+</div>
+{% endif %}
+
+<!-- Création -->
+<div class="card" style="margin-bottom:14px;">
+    <div class="card-header"><div class="card-title"><i class="fa-solid fa-key" style="margin-right:8px;color:var(--text-3);font-size:11px;"></i>{{ 'New token' if lang=='en' else 'Nouveau jeton' }}</div></div>
+    <div class="card-body">
+        <form method="POST" action="{{ url_for('api_token_create') }}" style="display:grid;grid-template-columns:1fr auto;gap:12px;align-items:flex-end;">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <div class="form-group">
+                <label class="form-label">{{ 'Label' if lang=='en' else 'Libellé' }}</label>
+                <input type="text" name="name" class="form-input" placeholder="{{ 'e.g. Splunk connector' if lang=='en' else 'ex. connecteur Splunk' }}" required>
+            </div>
+            <button type="submit" class="btn btn-primary"><i class="fa-solid fa-plus"></i> {{ 'Generate' if lang=='en' else 'Générer' }}</button>
+        </form>
+    </div>
+</div>
+
+<!-- Liste -->
+<div class="card" style="margin-bottom:14px;">
+    <div class="card-body" style="padding:0;">
+        <table style="width:100%;border-collapse:collapse;font-size:12.5px;">
+            <thead>
+                <tr style="border-bottom:1px solid var(--border);">
+                    <th style="text-align:left;padding:10px 14px;color:var(--text-3);font-size:10px;letter-spacing:.08em;text-transform:uppercase;">{{ 'Label' if lang=='en' else 'Libellé' }}</th>
+                    <th style="text-align:left;padding:10px 14px;color:var(--text-3);font-size:10px;letter-spacing:.08em;text-transform:uppercase;">{{ 'Prefix' if lang=='en' else 'Préfixe' }}</th>
+                    <th style="text-align:left;padding:10px 14px;color:var(--text-3);font-size:10px;letter-spacing:.08em;text-transform:uppercase;">{{ 'Created' if lang=='en' else 'Créé' }}</th>
+                    <th style="text-align:left;padding:10px 14px;color:var(--text-3);font-size:10px;letter-spacing:.08em;text-transform:uppercase;">{{ 'Last used' if lang=='en' else 'Dernier usage' }}</th>
+                    <th style="text-align:left;padding:10px 14px;color:var(--text-3);font-size:10px;letter-spacing:.08em;text-transform:uppercase;">{{ 'Status' if lang=='en' else 'Statut' }}</th>
+                    <th style="padding:10px 14px;"></th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for t in tokens %}
+                <tr style="border-bottom:1px solid var(--border);{{ 'opacity:.5;' if not t.is_active else '' }}">
+                    <td style="padding:9px 14px;font-weight:600;color:var(--text-1);">{{ t.name }}</td>
+                    <td style="padding:9px 14px;"><span class="mono" style="font-size:11px;color:var(--text-3);">{{ t.prefix }}…</span></td>
+                    <td style="padding:9px 14px;font-family:'Helvetica',monospace;color:var(--text-3);">{{ t.created_at.strftime('%Y-%m-%d') if t.created_at else '-' }}</td>
+                    <td style="padding:9px 14px;font-family:'Helvetica',monospace;color:var(--text-3);">{{ t.last_used.strftime('%Y-%m-%d %H:%M') if t.last_used else '—' }}</td>
+                    <td style="padding:9px 14px;">
+                        {% if t.is_active %}
+                        <span style="font-size:11px;color:var(--success);font-weight:600;">● {{ 'active' if lang=='en' else 'actif' }}</span>
+                        {% else %}
+                        <span style="font-size:11px;color:var(--text-3);font-weight:600;">○ {{ 'revoked' if lang=='en' else 'révoqué' }}</span>
+                        {% endif %}
+                    </td>
+                    <td style="padding:9px 14px;text-align:right;">
+                        {% if t.is_active %}
+                        <form method="POST" action="{{ url_for('api_token_revoke', token_id=t.id) }}" style="display:inline;" onsubmit="return titanConfirmSubmit(this, '{{ 'Revoke this token?' if lang=='en' else 'Révoquer ce jeton ?' }}')">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                            <button type="submit" class="btn btn-ghost btn-sm" style="color:var(--danger);"><i class="fa-solid fa-ban"></i> {{ 'Revoke' if lang=='en' else 'Révoquer' }}</button>
+                        </form>
+                        {% endif %}
+                    </td>
+                </tr>
+                {% else %}
+                <tr><td colspan="6" style="padding:28px;text-align:center;color:var(--text-3);">{{ 'No token yet.' if lang=='en' else 'Aucun jeton.' }}</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Exemple d'usage -->
+<div class="card">
+    <div class="card-header"><div class="card-title"><i class="fa-solid fa-terminal" style="margin-right:8px;color:var(--text-3);font-size:11px;"></i>{{ 'Usage' if lang=='en' else 'Utilisation' }}</div></div>
+    <div class="card-body">
+        <p style="font-size:12px;color:var(--text-2);margin-bottom:10px;">{{ 'Send the token as a Bearer header on any API endpoint:' if lang=='en' else 'Envoyez le jeton dans un en-tête Bearer sur tout endpoint API :' }}</p>
+        <code style="display:block;background:var(--surface-3);border:1px solid var(--border);padding:12px;border-radius:3px;font-size:12px;color:var(--text-2);white-space:pre-wrap;">curl -H "Authorization: Bearer titan_xxx_..." \
+     {{ request.url_root }}api/iocs</code>
+    </div>
+</div>
+{% endblock %}

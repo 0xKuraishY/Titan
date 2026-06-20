@@ -71,7 +71,7 @@
               <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
               <button type="submit" title="Lock/Unlock" style="height:100%;width:38px;background:var(--surface-2);border:1px solid var(--border);color:var(--text-3);border-radius:2px;cursor:pointer;transition:all .15s;" onmouseover="this.style.borderColor='#fb923c';this.style.color='#fb923c'" onmouseout="this.style.borderColor='var(--border)';this.style.color='var(--text-3)'"><i class="fa-solid fa-lock" style="font-size:12px;"></i></button>
             </form>
-            <form id="form-delete-{{ script.id }}" method="POST" action="" onsubmit="return confirm('Supprimer cette version ?');" style="height:38px;">
+            <form id="form-delete-{{ script.id }}" method="POST" action="" onsubmit="return titanConfirmSubmit(this, '{{ 'Delete this version?' if lang=='en' else 'Supprimer cette version ?' }}')" style="height:38px;">
               <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
               <button type="submit" title="Supprimer" style="height:100%;width:38px;background:var(--surface-2);border:1px solid var(--border);color:var(--text-3);border-radius:2px;cursor:pointer;transition:all .15s;" onmouseover="this.style.borderColor='var(--danger)';this.style.color='var(--danger)'" onmouseout="this.style.borderColor='var(--border)';this.style.color='var(--text-3)'"><i class="fa-solid fa-trash" style="font-size:12px;"></i></button>
             </form>

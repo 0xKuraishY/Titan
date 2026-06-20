@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% block title %}{{ 'Tenants' if lang=='en' else 'Tenants' }}{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <div class="page-title">{{ 'Tenant Management' if lang=='en' else 'Gestion des tenants' }}</div>
+        <div class="page-subtitle">{{ 'Organizations / clients and who can access them' if lang=='en' else 'Organisations / clients et qui peut y accéder' }}</div>
+    </div>
+    <div style="display:flex;align-items:center;gap:7px;padding:6px 12px;background:var(--surface-3);border:1px solid var(--border);border-radius:2px;">
+        <i class="fa-solid fa-building" style="color:var(--text-3);font-size:11px;"></i>
+        <span class="mono" style="font-weight:700;font-size:11px;color:var(--text-2);">{{ tenants|length }} TENANTS</span>
+    </div>
+</div>
+
+<!-- Création -->
+<div class="card" style="margin-bottom:14px;">
+    <div class="card-header"><div class="card-title"><i class="fa-solid fa-plus" style="margin-right:8px;color:var(--text-3);font-size:11px;"></i>{{ 'New tenant' if lang=='en' else 'Nouveau tenant' }}</div></div>
+    <div class="card-body">
+        <form method="POST" action="{{ url_for('tenant_create') }}" style="display:grid;grid-template-columns:1fr auto;gap:12px;align-items:flex-end;">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <div class="form-group">
+                <label class="form-label">{{ 'Name' if lang=='en' else 'Nom' }}</label>
+                <input type="text" name="name" class="form-input" placeholder="CLIENT_CORP_A" required>
+            </div>
+            <button type="submit" class="btn btn-primary"><i class="fa-solid fa-check"></i> {{ 'Create' if lang=='en' else 'Créer' }}</button>
+        </form>
+    </div>
+</div>
+
+<!-- Liste + accès -->
+{% for t in tenants %}
+<div class="card" style="margin-bottom:12px;">
+    <div class="card-header">
+        <div class="card-title"><i class="fa-solid fa-building" style="margin-right:8px;color:var(--accent);font-size:11px;"></i>{{ t.name }}
+            <span class="mono" style="font-size:10px;color:var(--text-3);margin-left:8px;">{{ t.machines|length }} machine(s)</span>
+        </div>
+        <form method="POST" action="{{ url_for('tenant_delete', tenant_id=t.id) }}" onsubmit="return titanConfirmSubmit(this, '{{ 'Delete tenant ' + t.name + '?' if lang=='en' else 'Supprimer le tenant ' + t.name + ' ?' }}')">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <button type="submit" class="btn btn-ghost btn-sm" style="color:var(--danger);"><i class="fa-solid fa-trash"></i></button>
+        </form>
+    </div>
+    <div class="card-body">
+        <form method="POST" action="{{ url_for('tenant_access', tenant_id=t.id) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <div class="section-label" style="margin-bottom:8px;">{{ 'Analysts who can access this tenant' if lang=='en' else 'Analystes pouvant accéder à ce tenant' }}</div>
+            <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px;">
+                {% set tenant_user_ids = t.users|map(attribute='id')|list %}
+                {% for u in users if u.role != 'admin' %}
+                <label style="display:flex;align-items:center;gap:6px;padding:6px 10px;border:1px solid var(--border);border-radius:3px;cursor:pointer;font-size:12px;">
+                    <input type="checkbox" name="user_ids" value="{{ u.id }}" {{ 'checked' if u.id in tenant_user_ids else '' }}>
+                    {{ u.username }}
+                </label>
+                {% else %}
+                <span style="color:var(--text-3);font-size:12px;">{{ 'No analyst accounts. Admins see all tenants.' if lang=='en' else 'Aucun compte analyste. Les admins voient tous les tenants.' }}</span>
+                {% endfor %}
+            </div>
+            <button type="submit" class="btn btn-primary btn-sm"><i class="fa-solid fa-floppy-disk"></i> {{ 'Save access' if lang=='en' else 'Enregistrer les accès' }}</button>
+        </form>
+    </div>
+</div>
+{% else %}
+<div class="card"><div class="card-body" style="text-align:center;color:var(--text-3);padding:28px;">{{ 'No tenant yet.' if lang=='en' else 'Aucun tenant.' }}</div></div>
+{% endfor %}
+{% endblock %}

@@ -169,14 +169,14 @@ function renderList(list) {
 async function createQuery() {
     const name = document.getElementById('n-name').value.trim();
     const pattern = document.getElementById('n-pattern').value.trim();
-    if (!name || !pattern) { alert('{{ "Name and pattern required" if lang=="en" else "Nom et pattern requis" }}'); return; }
+    if (!name || !pattern) { toast('{{ "Name and pattern required" if lang=="en" else "Nom et pattern requis" }}', 'error'); return; }
     const r = await fetch('/api/hunt/queries', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name, description: document.getElementById('n-desc').value, tactic: document.getElementById('n-tactic').value, platform: document.getElementById('n-plat').value, pattern, query_type: 'regex', is_public: document.getElementById('n-public').checked })
     });
     const d = await r.json();
-    if (d.ok) { ['n-name', 'n-desc', 'n-pattern'].forEach(i => document.getElementById(i).value = ''); await load(); }
-    else alert('{{ "Error:" if lang=="en" else "Erreur :" }} ' + d.error);
+    if (d.ok) { toast('{{ "Query saved" if lang=="en" else "Requête enregistrée" }}', 'success'); ['n-name', 'n-desc', 'n-pattern'].forEach(i => document.getElementById(i).value = ''); await load(); }
+    else toast('{{ "Error:" if lang=="en" else "Erreur :" }} ' + (d.error||''), 'error');
 }
 
 function testQuery(pattern) {
@@ -184,8 +184,8 @@ function testQuery(pattern) {
     if (!text) return;
     try {
         const m = [...text.matchAll(new RegExp(pattern, 'gi'))];
-        alert(m.length ? `✓ ${m.length} {{ "match(es):" if lang=="en" else "correspondance(s) :" }}\n${m.slice(0, 5).map(x => x[0]).join('\n')}` : '{{ "No match found." if lang=="en" else "Aucune correspondance trouvée." }}');
-    } catch(e) { alert('{{ "Invalid pattern:" if lang=="en" else "Pattern invalide :" }} ' + e.message); }
+        toast(m.length ? `${m.length} {{ "match(es)" if lang=="en" else "correspondance(s)" }}` : '{{ "No match found." if lang=="en" else "Aucune correspondance trouvée." }}', m.length ? 'success' : 'info');
+    } catch(e) { toast('{{ "Invalid pattern:" if lang=="en" else "Pattern invalide :" }} ' + e.message, 'error'); }
 }
 load();
 </script>

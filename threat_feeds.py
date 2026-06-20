@@ -15,49 +15,58 @@ logger = logging.getLogger(__name__)
 # FEEDS CONFIGURATION
 # ─────────────────────────────────────────────────────────────────────────────
 
+# Sources de threat intelligence gratuites et réputées (sans clé API).
+# La majorité sont de simples listes texte (1 indicateur par ligne) → parsées
+# par `pull_plaintext_list`. abuse.ch (JSON/CSV) et ThreatFox ont des parseurs
+# dédiés. Le champ `type` sert d'IOC type par défaut pour les listes texte.
 DEFAULT_FEEDS = [
-    {
-        "name":     "MalwareBazaar Recent",
-        "url":      "https://mb-api.abuse.ch/api/v1/",
-        "type":     "hash",
-        "method":   "POST",
-        "post_data": '{"query": "get_recent", "selector": "time"}',
-        "is_active": True,
-    },
-    {
-        "name":     "URLhaus Recent URLs",
-        "url":      "https://urlhaus-api.abuse.ch/v1/urls/recent/limit/100/",
-        "type":     "url",
-        "method":   "GET",
-        "post_data": None,
-        "is_active": True,
-    },
-    {
-        "name":     "Feodo Tracker C2 IPs",
-        "url":      "https://feodotracker.abuse.ch/downloads/ipblocklist.json",
-        "type":     "ip",
-        "method":   "GET",
-        "post_data": None,
-        "is_active": True,
-    },
+    # ── abuse.ch (références du secteur) ──
+    {"name": "MalwareBazaar Recent",   "url": "https://mb-api.abuse.ch/api/v1/",                                  "type": "hash"},
+    {"name": "URLhaus Recent URLs",    "url": "https://urlhaus-api.abuse.ch/v1/urls/recent/limit/100/",           "type": "url"},
+    {"name": "URLhaus Online (txt)",   "url": "https://urlhaus.abuse.ch/downloads/text_online/",                  "type": "url"},
+    {"name": "Feodo Tracker C2 IPs",   "url": "https://feodotracker.abuse.ch/downloads/ipblocklist.json",         "type": "ip"},
+    {"name": "Feodo Aggressive IPs",   "url": "https://feodotracker.abuse.ch/downloads/ipblocklist_aggressive.txt","type": "ip"},
+    {"name": "SSLBL Botnet C2 IPs",    "url": "https://sslbl.abuse.ch/blacklist/sslipblacklist.txt",              "type": "ip"},
+    {"name": "ThreatFox IOCs (CSV)",   "url": "https://threatfox.abuse.ch/export/csv/recent/",                    "type": "threatfox"},
+    # ── Phishing / URLs malveillantes ──
+    {"name": "OpenPhish Feed",         "url": "https://openphish.com/feed.txt",                                   "type": "url"},
+    {"name": "Phishing.Database URLs", "url": "https://raw.githubusercontent.com/mitchellkrogza/Phishing.Database/master/phishing-links-ACTIVE.txt", "type": "url"},
+    {"name": "VXVault URLs",           "url": "https://vxvault.net/URL_List.php",                                 "type": "url"},
+    # ── IP réputation / blocklists ──
+    {"name": "Blocklist.de All",       "url": "https://lists.blocklist.de/lists/all.txt",                         "type": "ip"},
+    {"name": "CINS Army List",         "url": "https://cinsscore.com/list/ci-badguys.txt",                        "type": "ip"},
+    {"name": "ET Compromised IPs",     "url": "https://rules.emergingthreats.net/blockrules/compromised-ips.txt", "type": "ip"},
+    {"name": "GreenSnow Blocklist",    "url": "https://blocklist.greensnow.co/greensnow.txt",                     "type": "ip"},
+    {"name": "Tor Exit Nodes",         "url": "https://check.torproject.org/torbulkexitlist",                     "type": "ip"},
+    # ── DigitalSide OSINT (multi-type) ──
+    {"name": "DigitalSide IPs",        "url": "https://osint.digitalside.it/Threat-Intel/lists/latestips.txt",     "type": "ip"},
+    {"name": "DigitalSide Domains",    "url": "https://osint.digitalside.it/Threat-Intel/lists/latestdomains.txt", "type": "domain"},
+    {"name": "DigitalSide URLs",       "url": "https://osint.digitalside.it/Threat-Intel/lists/latesturls.txt",    "type": "url"},
+    # ── Botvrij.eu ──
+    {"name": "Botvrij Domains",        "url": "https://www.botvrij.eu/data/ioclist.domain.raw",                   "type": "domain"},
+    {"name": "Botvrij IPs",            "url": "https://www.botvrij.eu/data/ioclist.ip-dst.raw",                   "type": "ip"},
 ]
+# Normalisation : tous les feeds reçoivent les clés attendues par le reste du code.
+for _f in DEFAULT_FEEDS:
+    _f.setdefault("is_active", True)
 
 
 def seed_feeds(db, ThreatFeed):
-    """Insère les feeds par défaut en DB si absents."""
-    if ThreatFeed.query.count() > 0:
-        return
+    """Insère les feeds par défaut manquants (idempotent : ajoute les nouveaux
+    même sur une base existante, sans dupliquer)."""
+    existing = {f.name for f in ThreatFeed.query.all()}
+    added = 0
     for f in DEFAULT_FEEDS:
-        feed = ThreatFeed(
-            name       = f["name"],
-            url        = f["url"],
-            type       = f["type"],
-            is_active  = f["is_active"],
-            ioc_count  = 0,
-        )
-        db.session.add(feed)
-    db.session.commit()
-    logger.info(f"ThreatFeeds: {len(DEFAULT_FEEDS)} feeds initialisés")
+        if f["name"] in existing:
+            continue
+        db.session.add(ThreatFeed(
+            name=f["name"], url=f["url"], type=f["type"],
+            is_active=f.get("is_active", True), ioc_count=0,
+        ))
+        added += 1
+    if added:
+        db.session.commit()
+        logger.info(f"ThreatFeeds: +{added} feeds ajoutés")
 
 
 def _http_get(url: str, timeout: int = 15) -> bytes:
@@ -161,27 +170,81 @@ def pull_feodo(url: str) -> list:
     return iocs
 
 
-def pull_feed(feed_config: dict) -> list:
-    """Pull un feed selon son type/méthode."""
-    url  = feed_config.get("url", "")
-    name = feed_config.get("name", "")
+def pull_plaintext_list(url: str, ioc_type: str, source: str, limit: int = 3000) -> list:
+    """Parse une blocklist texte : 1 indicateur par ligne. Ignore les
+    commentaires (#, ;) et ne garde que le 1er token (certaines listes ont
+    des colonnes date/score). `ioc_type` ∈ {ip, domain, url, hash}."""
+    iocs = []
+    try:
+        raw = _http_get(url, timeout=25).decode("utf-8", errors="replace")
+        for line in raw.splitlines():
+            line = line.strip()
+            if not line or line[0] in "#;/":
+                continue
+            val = line.split()[0].split(",")[0].strip().strip('"')
+            if not val or val[0] in "#;":
+                continue
+            iocs.append({
+                "type": ioc_type, "value": val[:500],
+                "description": f"{source} blocklist", "severity": "high", "source": source,
+            })
+            if len(iocs) >= limit:
+                break
+    except Exception as e:
+        logger.warning(f"Plaintext feed '{source}' error: {e}")
+    return iocs
 
-    if "malwarebazaar" in url.lower() or "mb-api" in url.lower():
+
+def pull_threatfox(url: str, limit: int = 3000) -> list:
+    """Parse l'export CSV ThreatFox (abuse.ch). Colonnes (entre guillemets) :
+    first_seen, ioc_id, ioc_value, ioc_type, threat_type, malware, ..."""
+    import csv as _csv, io as _io
+    iocs = []
+    type_map = {"ip:port": "ip", "domain": "domain", "url": "url",
+                "md5_hash": "hash", "sha256_hash": "hash"}
+    try:
+        raw = _http_get(url, timeout=25).decode("utf-8", errors="replace")
+        # Les lignes de commentaire commencent par '#'
+        rows = [r for r in raw.splitlines() if r and not r.startswith("#")]
+        for row in _csv.reader(rows, skipinitialspace=True):
+            if len(row) < 6:
+                continue
+            val = row[2].strip()
+            tf_type = row[3].strip()
+            malware = row[5].strip()
+            ioc_type = type_map.get(tf_type, "domain")
+            if ioc_type == "ip" and ":" in val:
+                val = val.split(":")[0]   # retirer le port
+            if val:
+                iocs.append({
+                    "type": ioc_type, "value": val[:500],
+                    "description": f"ThreatFox: {malware or tf_type}",
+                    "severity": "critical", "source": "ThreatFox",
+                })
+            if len(iocs) >= limit:
+                break
+    except Exception as e:
+        logger.warning(f"ThreatFox pull error: {e}")
+    return iocs
+
+
+def pull_feed(feed_config: dict) -> list:
+    """Pull un feed selon son URL/type (dispatch vers le bon parseur)."""
+    url   = feed_config.get("url", "")
+    name  = feed_config.get("name", "")
+    ftype = feed_config.get("type", "ip")
+    low   = url.lower()
+
+    if "mb-api" in low or "malwarebazaar" in low:
         return pull_malwarebazaar(url)
-    elif "urlhaus" in url.lower():
+    if "urlhaus-api" in low:
         return pull_urlhaus(url)
-    elif "feodo" in url.lower():
+    if "threatfox" in low or ftype == "threatfox":
+        return pull_threatfox(url)
+    if "feodotracker" in low and low.endswith(".json"):
         return pull_feodo(url)
-    else:
-        # Generic GET JSON
-        try:
-            raw  = _http_get(url)
-            data = json.loads(raw)
-            logger.info(f"Feed '{name}' pulled OK ({len(str(data))} bytes)")
-            return []
-        except Exception as e:
-            logger.warning(f"Generic feed pull error for '{name}': {e}")
-            return []
+    # Tout le reste = liste texte (1 IOC par ligne), typée par feed.type
+    return pull_plaintext_list(url, ftype if ftype in ("ip", "domain", "url", "hash") else "ip", name)
 
 
 def run_pull_all(app, db, ThreatFeed, IOC, current_user_id: int = None):
@@ -263,23 +326,28 @@ def check_ioc_match(value: str, ioc_type: str, db, IOC) -> dict | None:
     return None
 
 
-def init_scheduler(app, db, ThreatFeed, IOC):
+def init_scheduler(app, db, ThreatFeed, IOC, yara_job=None):
     """
-    Initialise APScheduler pour pull automatique toutes les 6h.
+    Initialise APScheduler : pull des threat feeds **1×/jour** et, si fourni,
+    mise à jour quotidienne des règles YARA (`yara_job`, callable sans argument).
     """
     try:
         from apscheduler.schedulers.background import BackgroundScheduler
         scheduler = BackgroundScheduler(daemon=True)
+        # Threat feeds : tous les jours à 03:00
         scheduler.add_job(
-            func     = run_pull_all,
-            trigger  = "interval",
-            hours    = 6,
-            args     = [app, db, ThreatFeed, IOC],
-            id       = "threat_feeds_pull",
-            replace_existing = True,
+            func=run_pull_all, trigger="cron", hour=3, minute=0,
+            args=[app, db, ThreatFeed, IOC],
+            id="threat_feeds_pull", replace_existing=True,
         )
+        # Règles YARA : tous les jours à 04:00
+        if yara_job is not None:
+            scheduler.add_job(
+                func=yara_job, trigger="cron", hour=4, minute=0,
+                id="yara_rules_update", replace_existing=True,
+            )
         scheduler.start()
-        app.logger.info("APScheduler: threat feeds toutes les 6h")
+        app.logger.info("APScheduler: feeds (03:00) + YARA (04:00) quotidiens")
         return scheduler
     except ImportError:
         app.logger.warning("APScheduler non installé — pull manuel uniquement")

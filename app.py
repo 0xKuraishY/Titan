@@ -53,7 +53,7 @@ from werkzeug.security import generate_password_hash, check_password_hash
 from werkzeug.utils import secure_filename
 
 from apt_db import score_machine_against_apt, seed_threat_actors
-from yara_engine import seed_yara_rules, scan_machine_data
+from yara_engine import seed_yara_rules, scan_machine_data, import_rules_from_github
 from threat_feeds import seed_feeds, run_pull_all, init_scheduler
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -270,6 +270,30 @@ user_tenants = db.Table(
     db.Column('tenant_id', db.Integer, db.ForeignKey('tenant.id'), primary_key=True),
 )
 
+# Appartenance utilisateur ↔ groupe (RBAC à base de groupes).
+user_groups = db.Table(
+    'user_groups',
+    db.Column('user_id',  db.Integer, db.ForeignKey('user.id'),  primary_key=True),
+    db.Column('group_id', db.Integer, db.ForeignKey('group.id'), primary_key=True),
+)
+
+# Catalogue des permissions assignables à un groupe (capabilities).
+PERMISSIONS = [
+    ('view_forensic',    "Voir les analyses forensiques"),
+    ('upload_evidence',  "Uploader des preuves"),
+    ('delete_machine',   "Supprimer des machines"),
+    ('manage_yara',      "Gérer les règles YARA"),
+    ('manage_hunt',      "Gérer les requêtes de hunting"),
+    ('manage_feeds',     "Gérer les threat feeds"),
+    ('manage_canary',    "Gérer les canary tokens"),
+    ('manage_cve',       "Gérer la veille CVE / Sekoia"),
+    ('view_audit',       "Consulter le journal d'audit"),
+    ('manage_api_tokens',"Gérer les jetons API"),
+    ('manage_users',     "Gérer les utilisateurs"),
+    ('manage_tenants',   "Gérer les tenants"),
+]
+PERMISSION_KEYS = {p[0] for p in PERMISSIONS}
+
 class User(UserMixin, db.Model):
     id                   = db.Column(db.Integer, primary_key=True)
     username             = db.Column(db.String(150), unique=True, nullable=False)
@@ -284,12 +308,34 @@ class User(UserMixin, db.Model):
                                backref=db.backref('authorized_users', lazy='dynamic'))
     tenants              = db.relationship('Tenant', secondary=user_tenants,
                                backref=db.backref('users', lazy='dynamic'))
+    groups               = db.relationship('Group', secondary=user_groups,
+                               backref=db.backref('members', lazy='dynamic'))
     notes                = db.relationship('AnalystNote', backref='author_obj', lazy=True)
+
+    def has_perm(self, perm):
+        """L'admin a tous les droits ; sinon un droit provient d'un de ses groupes."""
+        if self.role == 'admin':
+            return True
+        return any(perm in g.perm_list() for g in self.groups)
 
 class Tenant(db.Model):
     id       = db.Column(db.Integer, primary_key=True)
     name     = db.Column(db.String(100), unique=True, nullable=False)
     machines = db.relationship('Machine', backref='tenant', lazy=True)
+
+class Group(db.Model):
+    """Groupe RBAC : un ensemble nommé de permissions, partagé par ses membres."""
+    id          = db.Column(db.Integer, primary_key=True)
+    name        = db.Column(db.String(80), unique=True, nullable=False)
+    description = db.Column(db.String(200))
+    permissions = db.Column(db.Text, default='[]')   # liste JSON de clés de PERMISSIONS
+    created_at  = db.Column(db.DateTime, default=lambda: datetime.now(timezone.utc))
+
+    def perm_list(self):
+        try:
+            return json.loads(self.permissions or '[]')
+        except Exception:
+            return []
 
 class Machine(db.Model):
     id               = db.Column(db.Integer, primary_key=True)
@@ -455,6 +501,48 @@ class ContactMessage(db.Model):
     is_read    = db.Column(db.Boolean, default=False)
     created_at = db.Column(db.DateTime, default=lambda: datetime.now(timezone.utc))
 
+class AuditLog(db.Model):
+    """Journal d'audit : trace horodatée de qui a fait quoi (traçabilité,
+    conformité, investigation interne). Le username est dénormalisé pour
+    survivre à la suppression d'un compte."""
+    id        = db.Column(db.Integer, primary_key=True)
+    timestamp = db.Column(db.DateTime, default=lambda: datetime.now(timezone.utc), index=True)
+    user_id   = db.Column(db.Integer, db.ForeignKey('user.id'))
+    username  = db.Column(db.String(80))
+    action    = db.Column(db.String(60), index=True)   # ex. 'auth.login', 'machine.upload'
+    target    = db.Column(db.String(200))              # objet concerné
+    ip        = db.Column(db.String(50))
+    status    = db.Column(db.String(20), default='ok') # ok / fail / warning
+    details   = db.Column(db.Text)
+
+class ApiToken(db.Model):
+    """Jeton d'API pour intégrations machine-à-machine (SIEM/SOAR/scripts).
+    Seul le hash SHA-256 est stocké ; le jeton en clair n'est montré qu'une fois."""
+    id         = db.Column(db.Integer, primary_key=True)
+    name       = db.Column(db.String(100), nullable=False)
+    token_hash = db.Column(db.String(64), unique=True, nullable=False)
+    prefix     = db.Column(db.String(16))              # ex. 'titan_a1b2c3' (affichage)
+    created_by = db.Column(db.Integer, db.ForeignKey('user.id'))
+    created_at = db.Column(db.DateTime, default=lambda: datetime.now(timezone.utc))
+    last_used  = db.Column(db.DateTime)
+    is_active  = db.Column(db.Boolean, default=True)
+
+class CVE(db.Model):
+    """Vulnérabilité importante collectée (CISA KEV / NVD). Les CVE jugées
+    importantes peuvent être transférées vers une intake Sekoia."""
+    id               = db.Column(db.Integer, primary_key=True)
+    cve_id           = db.Column(db.String(30), unique=True, nullable=False, index=True)
+    description      = db.Column(db.Text)
+    cvss             = db.Column(db.Float, default=0)
+    severity         = db.Column(db.String(20))        # critical / high / medium / low
+    vendor           = db.Column(db.String(120))
+    product          = db.Column(db.String(120))
+    published        = db.Column(db.DateTime)
+    source           = db.Column(db.String(40))        # 'CISA-KEV' / 'NVD'
+    known_exploited  = db.Column(db.Boolean, default=False)
+    forwarded_sekoia = db.Column(db.Boolean, default=False)
+    created_at       = db.Column(db.DateTime, default=lambda: datetime.now(timezone.utc))
+
 # ─────────────────────────────────────────────────────────────────────────────
 # CONTEXT PROCESSOR & HELPERS
 # ─────────────────────────────────────────────────────────────────────────────
@@ -465,14 +553,10 @@ def inject_globals():
     user_tenants_list = []
     active_tenant = None
     if current_user.is_authenticated:
-        if current_user.role == 'admin':
-            user_tenants_list = Tenant.query.all()
-        else:
-            tid_set = {m.tenant_id for m in current_user.accessible_machines}
-            user_tenants_list = Tenant.query.filter(Tenant.id.in_(tid_set)).all()
+        user_tenants_list = accessible_tenants(current_user)
         active_tid = session.get('active_tenant_id')
         if active_tid:
-            active_tenant = db.session.get(Tenant, active_tid)
+            active_tenant = next((t for t in user_tenants_list if t.id == active_tid), None)
     unread = 0
     if current_user.is_authenticated and current_user.role == 'admin':
         try:
@@ -491,6 +575,28 @@ def inject_globals():
 def load_user(uid):
     return db.session.get(User, int(uid))
 
+@login_manager.request_loader
+def load_user_from_token(req):
+    """Authentification machine-à-machine : un en-tête
+    ``Authorization: Bearer titan_xxx`` authentifie via un ApiToken actif.
+    Permet aux intégrations SIEM/SOAR/scripts d'appeler l'API sans session."""
+    auth = req.headers.get('Authorization', '')
+    if not auth.startswith('Bearer '):
+        return None
+    raw = auth[7:].strip()
+    if not raw:
+        return None
+    token_hash = hashlib.sha256(raw.encode()).hexdigest()
+    tok = ApiToken.query.filter_by(token_hash=token_hash, is_active=True).first()
+    if not tok:
+        return None
+    tok.last_used = datetime.now(timezone.utc)
+    try:
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+    return db.session.get(User, tok.created_by)
+
 def admin_required(f):
     @wraps(f)
     def decorated(*args, **kwargs):
@@ -499,8 +605,48 @@ def admin_required(f):
         return f(*args, **kwargs)
     return decorated
 
+def require_perm(perm):
+    """Décorateur : exige une permission (l'admin passe toujours)."""
+    def deco(f):
+        @wraps(f)
+        def wrapped(*args, **kwargs):
+            if not current_user.is_authenticated or not current_user.has_perm(perm):
+                abort(403)
+            return f(*args, **kwargs)
+        return wrapped
+    return deco
+
+def accessible_tenants(user):
+    """Tenants visibles par l'utilisateur : tous pour l'admin, sinon ceux qui lui
+    sont explicitement assignés (table user_tenants)."""
+    if user.role == 'admin':
+        return Tenant.query.order_by(Tenant.name).all()
+    return sorted(user.tenants, key=lambda t: t.name)
+
 def can_access_machine(machine):
-    return current_user.role == 'admin' or current_user in machine.authorized_users
+    if current_user.role == 'admin':
+        return True
+    if machine.tenant_id in {t.id for t in current_user.tenants}:
+        return True
+    return current_user in machine.authorized_users
+
+def audit(action, target=None, details=None, status='ok'):
+    """Enregistre une entrée dans le journal d'audit. Tolérant aux erreurs :
+    une défaillance de log ne doit jamais casser l'action métier."""
+    try:
+        uname = getattr(current_user, 'username', None) if current_user else None
+        uid   = getattr(current_user, 'id', None) if (current_user and current_user.is_authenticated) else None
+        entry = AuditLog(
+            user_id=uid, username=uname or '-', action=action,
+            target=(str(target)[:200] if target else None),
+            ip=request.remote_addr if request else None,
+            status=status, details=(str(details)[:1000] if details else None),
+        )
+        db.session.add(entry)
+        db.session.commit()
+    except Exception as e:
+        db.session.rollback()
+        app.logger.warning(f"audit() failed: {e}")
 
 def _extract_zip_as_text(raw: bytes) -> str:
     """
@@ -737,14 +883,15 @@ def switch_lang(lang):
 @app.route('/switch_tenant/<int:tenant_id>', methods=['POST'])
 @login_required
 def switch_tenant(tenant_id):
+    # tenant_id == 0 → réinitialise (voir tous les tenants accessibles)
+    if tenant_id == 0:
+        session.pop('active_tenant_id', None)
+        return jsonify({'ok': True, 'tenant_name': None})
     tenant = db.session.get(Tenant, tenant_id)
     if not tenant:
         return jsonify({'error': 'Tenant introuvable'}), 404
-    # Check access
-    if current_user.role != 'admin':
-        allowed_ids = {m.tenant_id for m in current_user.accessible_machines}
-        if tenant_id not in allowed_ids:
-            abort(403)
+    if tenant_id not in {t.id for t in accessible_tenants(current_user)}:
+        abort(403)
     session['active_tenant_id'] = tenant_id
     return jsonify({'ok': True, 'tenant_name': tenant.name})
 
@@ -828,6 +975,7 @@ def login():
             _login_attempts.pop(ip, None)
             login_user(u)
             app.logger.info(f"LOGIN 2FA OK: {u.username} from {ip}")
+            audit('auth.login', u.username, details='2FA')
             return redirect(url_for('dashboard'))
 
         # First step: credentials
@@ -841,14 +989,17 @@ def login():
             _login_attempts.pop(ip, None)
             login_user(u)
             app.logger.info(f"LOGIN OK: {u.username} from {ip}")
+            audit('auth.login', u.username)
             return redirect(url_for('dashboard'))
         app.logger.warning(f"LOGIN FAILED: {request.form.get('username')} from {ip}")
+        audit('auth.login_failed', request.form.get('username'), status='fail')
         flash('Identifiants incorrects', 'error')
     return render_template('auth/login.html', ask_2fa=False)
 
 @app.route('/logout')
 @login_required
 def logout():
+    audit('auth.logout', current_user.username)
     logout_user()
     session.clear()
     return redirect(url_for('login'))
@@ -911,8 +1062,12 @@ def dashboard():
 @app.route('/forensic')
 @login_required
 def forensic_hub():
-    tenants = Tenant.query.all()
-    users   = User.query.all()
+    tenants = accessible_tenants(current_user)
+    # Filtrage par le tenant actif sélectionné dans la barre du haut
+    active_id = session.get('active_tenant_id')
+    if active_id:
+        tenants = [t for t in tenants if t.id == active_id]
+    users = User.query.all() if current_user.role == 'admin' else []
     return render_template('forensic/hub.html', tenants=tenants, users=users)
 
 @app.route('/forensic/view/<machine_uuid>')
@@ -933,9 +1088,11 @@ def forensic_delete(machine_uuid):
         path = os.path.join(app.config['STORAGE_FOLDER'], safe_name)
         if os.path.exists(path):
             os.remove(path)
+    hostname = m.hostname
     db.session.delete(m)
     db.session.commit()
-    flash(f'{m.hostname} supprimée', 'success')
+    audit('machine.delete', hostname, status='warning')
+    flash(f'{hostname} supprimée', 'success')
     return redirect(url_for('forensic_hub'))
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -943,6 +1100,7 @@ def forensic_delete(machine_uuid):
 # ─────────────────────────────────────────────────────────────────────────────
 @app.route('/forensic/upload', methods=['POST'])
 @login_required
+@require_perm('upload_evidence')
 def forensic_upload():
     """Réception d'une archive de preuves : résout/crée le tenant, chiffre et
     stocke l'archive, extrait les métadonnées (hostname/OS/plateforme) depuis le
@@ -1050,6 +1208,7 @@ def forensic_upload():
         _analyze_machine(machine)
 
         app.logger.info(f"UPLOAD: machine {machine.uuid} by {current_user.username}")
+        audit('machine.upload', machine.hostname, details=f'score={machine.threat_score}')
         return jsonify({'ok': True, 'uuid': machine.uuid, 'hostname': machine.hostname})
 
     except Exception as e:
@@ -1488,16 +1647,49 @@ def feeds_page():
     feeds = ThreatFeed.query.all()
     return render_template('feeds.html', feeds=feeds)
 
+# État du pull en arrière-plan (le pull des 20 feeds peut durer plusieurs minutes,
+# donc on l'exécute dans un thread et la page suit l'avancement par polling).
+_feed_pull_state = {'running': False, 'new': 0, 'started_at': None, 'error': None}
+
+def _bg_feeds_pull():
+    _feed_pull_state.update(running=True, new=0, error=None,
+                            started_at=datetime.now(timezone.utc).isoformat())
+    try:
+        _feed_pull_state['new'] = run_pull_all(app, db, ThreatFeed, IOC)
+    except Exception as e:
+        _feed_pull_state['error'] = str(e)
+        app.logger.error(f"bg feeds pull: {e}")
+    finally:
+        _feed_pull_state['running'] = False
+
 @app.route('/api/feeds/pull', methods=['POST'])
 @login_required
 @admin_required
 def api_feeds_pull():
-    try:
-        total = run_pull_all(app, db, ThreatFeed, IOC)
-        return jsonify({'ok': True, 'new_iocs': total})
-    except Exception as e:
-        app.logger.error(f"feeds_pull: {e}")
-        return jsonify({'error': str(e)}), 500
+    if _feed_pull_state['running']:
+        return jsonify({'ok': True, 'running': True, 'already': True})
+    import threading
+    threading.Thread(target=_bg_feeds_pull, daemon=True).start()
+    audit('feeds.pull', 'threat feeds')
+    return jsonify({'ok': True, 'started': True})
+
+@app.route('/api/feeds/status')
+@login_required
+@admin_required
+def api_feeds_status():
+    """État live des feeds (pour rafraîchir la page sans rechargement)."""
+    feeds = ThreatFeed.query.all()
+    return jsonify({
+        'ok': True,
+        'running': _feed_pull_state['running'],
+        'new': _feed_pull_state['new'],
+        'error': _feed_pull_state['error'],
+        'total_iocs': IOC.query.count(),
+        'feeds': [{
+            'id': f.id, 'ioc_count': f.ioc_count or 0, 'is_active': f.is_active,
+            'last_pull': f.last_pull.strftime('%Y-%m-%d %H:%M') if f.last_pull else '-',
+        } for f in feeds],
+    })
 
 @app.route('/api/feeds/toggle/<int:feed_id>', methods=['POST'])
 @login_required
@@ -1559,6 +1751,19 @@ def api_yara_add():
         db.session.commit()
         return jsonify({'ok': True, 'id': rule.id})
     except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+@app.route('/api/yara/import', methods=['POST'])
+@login_required
+@admin_required
+def api_yara_import():
+    """Import en masse de règles YARA depuis des dépôts GitHub réputés."""
+    try:
+        added, sources = import_rules_from_github(db, YaraRule)
+        audit('yara.import_github', f'{added} règles', details=f'{sources} sources')
+        return jsonify({'ok': True, 'added': added, 'sources': sources})
+    except Exception as e:
+        app.logger.error(f"yara_import: {e}")
         return jsonify({'error': str(e)}), 500
 
 @app.route('/api/yara/rules/<int:rule_id>', methods=['DELETE'])
@@ -1692,8 +1897,11 @@ def api_canary_create():
         db.session.add(canary)
         db.session.commit()
         trigger_url = url_for('canary_trigger', token_uuid=token_uuid, _external=True)
-        return jsonify({'ok': True, 'token_uuid': token_uuid,
-                       'trigger_url': trigger_url, 'file_path': canary.file_path})
+        audit('canary.create', name, details=token_type)
+        # `success` + `token_value` : contrat attendu par le frontend canary_page.js
+        return jsonify({'ok': True, 'success': True, 'token_uuid': token_uuid,
+                       'token_value': trigger_url, 'trigger_url': trigger_url,
+                       'file_path': canary.file_path})
     except Exception as e:
         app.logger.error(f"canary_create: {e}")
         return jsonify({'error': str(e)}), 500
@@ -1741,7 +1949,10 @@ def api_canary_list():
             tokens = CanaryToken.query.filter_by(created_by=current_user.id).all()
         return jsonify({'ok': True, 'tokens': [
             {'id': t.id, 'token_uuid': t.token_uuid, 'name': t.name,
-             'type': t.token_type, 'triggered': t.triggered,
+             'type': t.token_type, 'description': t.description,
+             'triggered': t.triggered,
+             'triggered_count': 1 if t.triggered else 0,
+             'token_value': url_for('canary_trigger', token_uuid=t.token_uuid, _external=True),
              'triggered_at': t.triggered_at.isoformat() if t.triggered_at else None,
              'triggered_ip': t.triggered_ip,
              'created_at': t.created_at.isoformat() if t.created_at else None}
@@ -1764,8 +1975,10 @@ def api_canary_delete(token_id):
             fpath = os.path.join(app.config['CANARY_FOLDER'], os.path.basename(token.file_path))
             if os.path.exists(fpath):
                 os.remove(fpath)
+        cname = token.name
         db.session.delete(token)
         db.session.commit()
+        audit('canary.delete', cname, status='warning')
         return jsonify({'ok': True})
     except Exception as e:
         app.logger.error(f"canary_delete: {e}")
@@ -1831,6 +2044,337 @@ def settings_page():
 def admin_panel():
     return render_template('admin.html', users=User.query.all())
 
+@app.route('/docs')
+@login_required
+def docs_page():
+    """Documentation intégrée au site (guide d'utilisation + référence API)."""
+    return render_template('docs.html', permissions=PERMISSIONS)
+
+@app.route('/admin/audit')
+@login_required
+@admin_required
+def audit_log_page():
+    """Journal d'audit filtrable (action, statut, recherche texte)."""
+    q       = AuditLog.query
+    f_action = request.args.get('action', '').strip()
+    f_status = request.args.get('status', '').strip()
+    f_search = request.args.get('q', '').strip()
+    if f_action:
+        q = q.filter(AuditLog.action == f_action)
+    if f_status:
+        q = q.filter(AuditLog.status == f_status)
+    if f_search:
+        like = f"%{f_search}%"
+        q = q.filter(db.or_(AuditLog.username.ilike(like),
+                            AuditLog.target.ilike(like),
+                            AuditLog.details.ilike(like)))
+    logs = q.order_by(AuditLog.timestamp.desc()).limit(500).all()
+    # Liste distincte des actions pour le filtre déroulant
+    actions = [a[0] for a in db.session.query(AuditLog.action).distinct().all()]
+    return render_template('admin_audit.html', logs=logs, actions=sorted(actions),
+                           f_action=f_action, f_status=f_status, f_search=f_search)
+
+# ─────────────────────────────────────────────────────────────────────────────
+# CVE WATCH  →  forward vers Sekoia
+#   Source : catalogue CISA KEV (Known Exploited Vulnerabilities) = vulnérabilités
+#   activement exploitées (le meilleur signal « important » et public/gratuit).
+#   Les CVE importantes peuvent être transférées vers une intake Sekoia
+#   (URL + clé configurées par l'admin ; l'intake côté Sekoia se fait plus tard).
+# ─────────────────────────────────────────────────────────────────────────────
+KEV_FEED_URL = 'https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json'
+
+def _pull_kev_cves(limit=150):
+    """Récupère les CVE activement exploitées (CISA KEV) les plus récentes et
+    les insère en base (déduplication par cve_id). Retourne le nombre de
+    nouvelles CVE."""
+    req = urllib.request.Request(KEV_FEED_URL, headers={'User-Agent': 'TITAN-CVE-Watch'})
+    with urllib.request.urlopen(req, timeout=25) as resp:
+        data = json.loads(resp.read().decode('utf-8', errors='replace'))
+    vulns = data.get('vulnerabilities', [])
+    # Trier par date d'ajout décroissante, garder les `limit` plus récentes
+    vulns.sort(key=lambda v: v.get('dateAdded', ''), reverse=True)
+    new = 0
+    for v in vulns[:limit]:
+        cid = v.get('cveID')
+        if not cid or CVE.query.filter_by(cve_id=cid).first():
+            continue
+        pub = None
+        try:
+            pub = datetime.strptime(v.get('dateAdded', ''), '%Y-%m-%d')
+        except Exception:
+            pass
+        db.session.add(CVE(
+            cve_id=cid, description=v.get('shortDescription', ''),
+            severity='critical', known_exploited=True, cvss=0,
+            vendor=v.get('vendorProject', ''), product=v.get('product', ''),
+            published=pub, source='CISA-KEV',
+        ))
+        new += 1
+    db.session.commit()
+    return new
+
+def _forward_cve_to_sekoia(cve):
+    """Transfère une CVE vers l'intake Sekoia configurée. No-op (False) si la
+    configuration est absente. Retourne True si l'envoi a réussi (HTTP 2xx)."""
+    url = Settings.get('SEKOIA_INTAKE_URL', '')
+    key = Settings.get('SEKOIA_INTAKE_KEY', '')
+    if not url or not key:
+        return False
+    if not _is_safe_external_url(url):
+        app.logger.warning("Sekoia intake URL refusée (SSRF)")
+        return False
+    payload = {
+        'intake_key': key,
+        'event': {
+            'type': 'vulnerability', 'source': cve.source, 'cve': cve.cve_id,
+            'severity': cve.severity, 'known_exploited': cve.known_exploited,
+            'vendor': cve.vendor, 'product': cve.product,
+            'description': cve.description,
+            'published': cve.published.isoformat() if cve.published else None,
+            'forwarded_by': 'TITAN',
+        }
+    }
+    body = json.dumps(payload).encode()
+    req = urllib.request.Request(url, data=body, method='POST', headers={
+        'Content-Type': 'application/json', 'User-Agent': 'TITAN-CVE-Watch',
+    })
+    try:
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            return 200 <= resp.status < 300
+    except Exception as e:
+        app.logger.warning(f"Sekoia forward {cve.cve_id} échec: {e}")
+        return False
+
+@app.route('/cve')
+@login_required
+@admin_required
+def cve_page():
+    """Veille CVE (CISA KEV) + configuration et état du transfert Sekoia."""
+    cves = CVE.query.order_by(CVE.published.desc().nullslast(), CVE.created_at.desc()).limit(300).all()
+    sekoia_ready = bool(Settings.get('SEKOIA_INTAKE_URL', '') and Settings.get('SEKOIA_INTAKE_KEY', ''))
+    return render_template('cve.html', cves=cves,
+                           sekoia_url=Settings.get('SEKOIA_INTAKE_URL', ''),
+                           sekoia_ready=sekoia_ready,
+                           pending=CVE.query.filter_by(forwarded_sekoia=False).count())
+
+@app.route('/api/cve/pull', methods=['POST'])
+@login_required
+@admin_required
+def api_cve_pull():
+    try:
+        n = _pull_kev_cves()
+        audit('cve.pull', 'CISA-KEV', details=f'+{n} CVE')
+        return jsonify({'ok': True, 'new': n})
+    except Exception as e:
+        app.logger.error(f"cve_pull: {e}")
+        return jsonify({'error': str(e)}), 500
+
+@app.route('/api/cve/forward', methods=['POST'])
+@login_required
+@admin_required
+def api_cve_forward():
+    """Transfère vers Sekoia toutes les CVE importantes pas encore envoyées."""
+    if not (Settings.get('SEKOIA_INTAKE_URL', '') and Settings.get('SEKOIA_INTAKE_KEY', '')):
+        return jsonify({'error': 'Intake Sekoia non configurée'}), 400
+    sent, failed = 0, 0
+    for cve in CVE.query.filter_by(forwarded_sekoia=False).all():
+        if _forward_cve_to_sekoia(cve):
+            cve.forwarded_sekoia = True; sent += 1
+        else:
+            failed += 1
+    db.session.commit()
+    audit('cve.forward_sekoia', 'Sekoia', details=f'{sent} envoyées, {failed} échecs',
+          status='ok' if not failed else 'warning')
+    return jsonify({'ok': True, 'sent': sent, 'failed': failed})
+
+@app.route('/admin/sekoia/config', methods=['POST'])
+@login_required
+@admin_required
+def sekoia_config():
+    url = (request.form.get('sekoia_url', '') or '').strip()
+    key = (request.form.get('sekoia_key', '') or '').strip()
+    Settings.set('SEKOIA_INTAKE_URL', url)
+    if key:  # ne pas écraser la clé existante si le champ est laissé vide
+        Settings.set('SEKOIA_INTAKE_KEY', key)
+    audit('cve.sekoia_config', url or '(vide)')
+    flash('Configuration Sekoia enregistrée', 'success')
+    return redirect(url_for('cve_page'))
+
+# ─────────────────────────────────────────────────────────────────────────────
+# JETONS API (intégration machine-à-machine)
+# ─────────────────────────────────────────────────────────────────────────────
+@app.route('/admin/api-tokens')
+@login_required
+@admin_required
+def api_tokens_page():
+    tokens = ApiToken.query.order_by(ApiToken.created_at.desc()).all()
+    # Un jeton fraîchement créé est transmis une seule fois via la session.
+    new_token = session.pop('_new_api_token', None)
+    return render_template('api_tokens.html', tokens=tokens, new_token=new_token)
+
+@app.route('/admin/api-tokens/create', methods=['POST'])
+@login_required
+@admin_required
+def api_token_create():
+    name = (request.form.get('name', '') or '').strip() or 'token'
+    # Format : titan_<prefix8>_<secret32>. Seul le hash est stocké.
+    prefix = secrets.token_hex(4)
+    secret = secrets.token_urlsafe(32)
+    full   = f"titan_{prefix}_{secret}"
+    db.session.add(ApiToken(
+        name=name, token_hash=hashlib.sha256(full.encode()).hexdigest(),
+        prefix=f"titan_{prefix}", created_by=current_user.id,
+    ))
+    db.session.commit()
+    session['_new_api_token'] = full           # affiché une seule fois
+    audit('apitoken.create', name)
+    flash('Jeton créé — copiez-le maintenant, il ne sera plus affiché.', 'success')
+    return redirect(url_for('api_tokens_page'))
+
+@app.route('/admin/api-tokens/revoke/<int:token_id>', methods=['POST'])
+@login_required
+@admin_required
+def api_token_revoke(token_id):
+    tok = db.session.get(ApiToken, token_id)
+    if tok:
+        tok.is_active = False
+        db.session.commit()
+        audit('apitoken.revoke', tok.name, status='warning')
+        flash('Jeton révoqué', 'success')
+    return redirect(url_for('api_tokens_page'))
+
+# ─────────────────────────────────────────────────────────────────────────────
+# GESTION DES TENANTS (CRUD + qui voit quel tenant)
+# ─────────────────────────────────────────────────────────────────────────────
+@app.route('/admin/tenants')
+@login_required
+@admin_required
+def tenants_page():
+    tenants = Tenant.query.order_by(Tenant.name).all()
+    users   = User.query.order_by(User.username).all()
+    return render_template('tenants.html', tenants=tenants, users=users)
+
+@app.route('/admin/tenants/create', methods=['POST'])
+@login_required
+@admin_required
+def tenant_create():
+    name = (request.form.get('name', '') or '').strip()
+    if not name:
+        flash('Nom requis', 'error')
+    elif Tenant.query.filter_by(name=name).first():
+        flash(f'Tenant "{name}" déjà existant', 'error')
+    else:
+        db.session.add(Tenant(name=name))
+        db.session.commit()
+        audit('tenant.create', name)
+        flash(f'Tenant "{name}" créé', 'success')
+    return redirect(url_for('tenants_page'))
+
+@app.route('/admin/tenants/delete/<int:tenant_id>', methods=['POST'])
+@login_required
+@admin_required
+def tenant_delete(tenant_id):
+    t = db.session.get(Tenant, tenant_id)
+    if not t:
+        flash('Tenant introuvable', 'error')
+    elif t.machines:
+        flash(f'Impossible : {len(t.machines)} machine(s) rattachée(s). Supprimez-les d\'abord.', 'error')
+    else:
+        name = t.name
+        db.session.delete(t)
+        db.session.commit()
+        audit('tenant.delete', name, status='warning')
+        flash(f'Tenant "{name}" supprimé', 'success')
+    return redirect(url_for('tenants_page'))
+
+@app.route('/admin/tenants/<int:tenant_id>/access', methods=['POST'])
+@login_required
+@admin_required
+def tenant_access(tenant_id):
+    """Définit la liste des utilisateurs (non-admin) autorisés à voir ce tenant."""
+    t = db.session.get(Tenant, tenant_id)
+    if not t:
+        flash('Tenant introuvable', 'error')
+        return redirect(url_for('tenants_page'))
+    selected = set(request.form.getlist('user_ids'))
+    for u in User.query.filter_by(role='analyst').all():
+        has = u in t.users
+        want = str(u.id) in selected
+        if want and not has:
+            t.users.append(u)
+        elif not want and has:
+            t.users.remove(u)
+    db.session.commit()
+    audit('tenant.access', t.name, details=f'{len(selected)} analystes')
+    flash(f'Accès au tenant "{t.name}" mis à jour', 'success')
+    return redirect(url_for('tenants_page'))
+
+# ─────────────────────────────────────────────────────────────────────────────
+# GESTION DES GROUPES & DROITS (RBAC)
+# ─────────────────────────────────────────────────────────────────────────────
+@app.route('/admin/groups')
+@login_required
+@admin_required
+def groups_page():
+    groups = Group.query.order_by(Group.name).all()
+    users  = User.query.order_by(User.username).all()
+    return render_template('groups.html', groups=groups, users=users, permissions=PERMISSIONS)
+
+@app.route('/admin/groups/create', methods=['POST'])
+@login_required
+@admin_required
+def group_create():
+    name = (request.form.get('name', '') or '').strip()
+    if not name:
+        flash('Nom requis', 'error')
+    elif Group.query.filter_by(name=name).first():
+        flash(f'Groupe "{name}" déjà existant', 'error')
+    else:
+        g = Group(name=name, description=request.form.get('description', ''), permissions='[]')
+        db.session.add(g)
+        db.session.commit()
+        audit('group.create', name)
+        flash(f'Groupe "{name}" créé', 'success')
+    return redirect(url_for('groups_page'))
+
+@app.route('/admin/groups/delete/<int:group_id>', methods=['POST'])
+@login_required
+@admin_required
+def group_delete(group_id):
+    g = db.session.get(Group, group_id)
+    if g:
+        name = g.name
+        db.session.delete(g)
+        db.session.commit()
+        audit('group.delete', name, status='warning')
+        flash(f'Groupe "{name}" supprimé', 'success')
+    return redirect(url_for('groups_page'))
+
+@app.route('/admin/groups/<int:group_id>/update', methods=['POST'])
+@login_required
+@admin_required
+def group_update(group_id):
+    """Met à jour les permissions ET les membres d'un groupe."""
+    g = db.session.get(Group, group_id)
+    if not g:
+        flash('Groupe introuvable', 'error')
+        return redirect(url_for('groups_page'))
+    perms = [p for p in request.form.getlist('permissions') if p in PERMISSION_KEYS]
+    g.permissions = json.dumps(perms)
+    # Membres
+    selected = set(request.form.getlist('member_ids'))
+    for u in User.query.all():
+        has = g in u.groups
+        want = str(u.id) in selected
+        if want and not has:
+            u.groups.append(g)
+        elif not want and has:
+            u.groups.remove(g)
+    db.session.commit()
+    audit('group.update', g.name, details=f'{len(perms)} droits, {len(selected)} membres')
+    flash(f'Groupe "{g.name}" mis à jour', 'success')
+    return redirect(url_for('groups_page'))
+
 @app.route('/admin/create_user', methods=['POST'])
 @login_required
 @admin_required
@@ -1849,6 +2393,7 @@ def create_user():
                  role=role, must_change_password=True)
         db.session.add(u)
         db.session.commit()
+        audit('user.create', username, details=f'role={role}')
         flash(f'Utilisateur "{username}" créé', 'success')
     return redirect(url_for('admin_panel'))
 
@@ -1899,6 +2444,8 @@ def admin_action(user_id, action):
                 db.session.delete(u)
                 flash(f"Compte {u.username} supprimé", "success")
         db.session.commit()
+        audit(f'user.{action}', u.username if u else user_id,
+              status='warning' if action in ('delete', 'reset_pass') else 'ok')
     except Exception as e:
         app.logger.error(f"admin_action: {e}")
         db.session.rollback()
@@ -2184,10 +2731,35 @@ def _create_defaults():
     seed_feeds(db, ThreatFeed)
     _seed_hunt_queries()
 
+def _daily_yara_update():
+    """Job planifié : importe quotidiennement les nouvelles règles YARA GitHub."""
+    with app.app_context():
+        try:
+            added, sources = import_rules_from_github(db, YaraRule)
+            app.logger.info(f"[cron] YARA daily update: +{added} règles")
+        except Exception as e:
+            app.logger.error(f"[cron] YARA update error: {e}")
+
 def _seed_hunt_queries():
-    if HuntQuery.query.count() > 0:
-        return
-    queries = [
+    if HuntQuery.query.count() == 0:
+        _hunt_seed_insert(_HUNT_QUERIES_BASE)
+    else:
+        # Idempotent : ajoute les requêtes manquantes (par nom) à une base existante
+        existing = {h.name for h in HuntQuery.query.with_entities(HuntQuery.name).all()}
+        missing = [q for q in (_HUNT_QUERIES_BASE + _HUNT_QUERIES_EXTRA) if q[0] not in existing]
+        if missing:
+            _hunt_seed_insert(missing)
+
+def _hunt_seed_insert(queries):
+    for q_data in queries:
+        db.session.add(HuntQuery(
+            name=q_data[0], tactic=q_data[1], platform=q_data[2],
+            pattern=q_data[3], query_type=q_data[4], description=q_data[5],
+            is_public=True,
+        ))
+    db.session.commit()
+
+_HUNT_QUERIES_BASE = [
         ("Processus sans parent légitime", "discovery", "win",
          r"(?i)(?:cmd|powershell|wscript|cscript)\.exe.*PPID.*(?:explorer|svchost)", "string",
          "Détecte des shells lancés depuis des parents inhabituels"),
@@ -2229,13 +2801,96 @@ def _seed_hunt_queries():
          r"(?i)vssadmin.{0,5}delete|wmic.{0,5}shadowcopy.{0,5}delete|wbadmin.{0,5}DELETE", "regex", "Comportement ransomware"),
         ("Scheduled Tasks suspects", "persistence", "win",
          r"(?i)<Command>.*(?:powershell|cmd|wscript|cscript).*</Command>", "regex", "Tâches planifiées suspectes"),
-    ]
-    for q_data in queries:
-        db.session.add(HuntQuery(
-            name=q_data[0], tactic=q_data[1], platform=q_data[2],
-            pattern=q_data[3], query_type=q_data[4], description=q_data[5],
-            is_public=True,
-        ))
+]
+
+# Lot étendu de requêtes de chasse mappées MITRE ATT&CK (sources : Sigma, LOLBAS,
+# GTFOBins, Atomic Red Team, retours d'incidents). Volume conséquent et réutilisable.
+_HUNT_QUERIES_EXTRA = [
+    ("AMSI bypass", "defense-evasion", "win",
+     r"(?i)amsiInitFailed|AmsiScanBuffer|System\.Management\.Automation\.AmsiUtils", "regex", "Contournement de l'AMSI"),
+    ("ETW patching", "defense-evasion", "win",
+     r"(?i)EtwEventWrite|ntdll.*Etw|EtwpEventWriteFull", "regex", "Désactivation du logging ETW"),
+    ("Mshta remote payload", "execution", "win",
+     r"(?i)mshta\s+(?:https?://|javascript:|vbscript:)", "regex", "Mshta exécutant un payload distant"),
+    ("Regsvr32 Squiblydoo", "defense-evasion", "win",
+     r"(?i)regsvr32.*/i:https?://.*scrobj\.dll", "regex", "Technique Squiblydoo via regsvr32"),
+    ("Certutil download/decode", "command-and-control", "win",
+     r"(?i)certutil(?:\.exe)?\s+.*(?:-urlcache|-decode|-encode|split)", "regex", "Abus de certutil (download/decode)"),
+    ("Bitsadmin transfer", "command-and-control", "win",
+     r"(?i)bitsadmin\s+/transfer|Start-BitsTransfer", "string", "Téléchargement via BITS"),
+    ("Rundll32 JS/VBS", "defense-evasion", "win",
+     r"(?i)rundll32.*(?:javascript:|RunHTMLApplication|mshtml)", "regex", "Rundll32 abusé pour exécuter du script"),
+    ("WMIC process call create", "execution", "win",
+     r"(?i)wmic\s+process\s+call\s+create", "string", "Création de process via WMIC"),
+    ("Net user add", "persistence", "win",
+     r"(?i)net\s+user\s+\S+\s+\S+\s+/add|net\s+localgroup\s+administrators.*/add", "regex", "Création de compte / élévation"),
+    ("Disable firewall", "defense-evasion", "win",
+     r"(?i)netsh\s+advfirewall\s+set\s+.*state\s+off|Set-NetFirewallProfile.*-Enabled\s+False", "regex", "Désactivation du pare-feu"),
+    ("Clear event logs", "defense-evasion", "win",
+     r"(?i)wevtutil\s+cl|Clear-EventLog|Remove-EventLog", "regex", "Effacement des journaux d'événements"),
+    ("BCDEdit recovery tamper", "impact", "win",
+     r"(?i)bcdedit.*(?:recoveryenabled\s+no|bootstatuspolicy\s+ignoreallfailures)", "regex", "Sabotage de la récupération (ransomware)"),
+    ("Suspicious RDP enable", "lateral-movement", "win",
+     r"(?i)fDenyTSConnections.*0|reg\s+add.*Terminal\s+Server.*/d\s+0", "regex", "Activation furtive du RDP"),
+    ("LSASS access handle", "credential-access", "win",
+     r"(?i)OpenProcess.*lsass|sekurlsa|comsvcs\.dll.*MiniDump", "regex", "Accès mémoire LSASS"),
+    ("Kerberoasting", "credential-access", "win",
+     r"(?i)Add-Type.*KerberosRequestorSecurityToken|Rubeus.*kerberoast|GetUserSPNs", "regex", "Kerberoasting"),
+    ("DCSync", "credential-access", "win",
+     r"(?i)lsadump::dcsync|DCSync|drsuapi|GetNCChanges", "regex", "Réplication AD malveillante (DCSync)"),
+    ("Golden/Silver ticket", "credential-access", "win",
+     r"(?i)kerberos::golden|kerberos::ptt|krbtgt", "regex", "Forge de tickets Kerberos"),
+    ("Shadow copy via WMI", "credential-access", "win",
+     r"(?i)Win32_ShadowCopy|vssadmin\s+create\s+shadow", "regex", "Copie de NTDS via shadow copy"),
+    ("NTDS.dit extraction", "credential-access", "win",
+     r"(?i)ntds\.dit|ntdsutil.*ifm|create\s+full", "regex", "Extraction de la base AD NTDS.dit"),
+    ("Scheduled task via schtasks", "persistence", "win",
+     r"(?i)schtasks\s+/create.*/tr\s+", "regex", "Persistance par tâche planifiée"),
+    ("Registry Run key", "persistence", "win",
+     r"(?i)(?:CurrentVersion\\Run|RunOnce)\b.*reg\s+add|Set-ItemProperty.*\\Run", "regex", "Persistance par clé Run"),
+    ("Startup folder drop", "persistence", "win",
+     r"(?i)Start Menu\\Programs\\Startup\\.*\.(?:exe|lnk|vbs|js|bat)", "regex", "Fichier déposé dans le démarrage"),
+    ("Image File Execution Options", "persistence", "win",
+     r"(?i)Image File Execution Options\\.*Debugger", "regex", "Détournement IFEO"),
+    ("AppInit DLLs", "persistence", "win",
+     r"(?i)AppInit_DLLs|AppCertDLLs", "string", "Injection via AppInit DLLs"),
+    ("COM hijacking", "persistence", "win",
+     r"(?i)HKCU.*CLSID.*InprocServer32", "regex", "Détournement COM"),
+    ("Token impersonation", "privilege-escalation", "win",
+     r"(?i)SeDebugPrivilege|SeImpersonatePrivilege|Invoke-TokenManipulation|JuicyPotato|PrintSpoofer", "regex", "Manipulation/usurpation de jetons"),
+    ("UAC bypass fodhelper", "privilege-escalation", "win",
+     r"(?i)fodhelper|computerdefaults|sdclt.*DelegateExecute|eventvwr.*ms-settings", "regex", "Contournement UAC connu"),
+    ("Living-off-the-land download", "command-and-control", "win",
+     r"(?i)(?:Invoke-WebRequest|iwr|curl|wget|DownloadString|DownloadFile)\b", "regex", "Téléchargement via outils intégrés"),
+    ("Base64 long blob", "defense-evasion", "all",
+     r"[A-Za-z0-9+/]{120,}={0,2}", "regex", "Long blob base64 (payload encodé)"),
+    ("PowerShell hidden window", "execution", "win",
+     r"(?i)-w(?:indowstyle)?\s+hidden|-nop\b|-noni|- exec\s+bypass|-ep\s+bypass", "regex", "PowerShell furtif"),
+    ("Suspicious parent: Office", "execution", "win",
+     r"(?i)(?:winword|excel|powerpnt|outlook)\.exe.*(?:cmd|powershell|wscript|mshta)", "regex", "Macro Office lançant un shell"),
+    ("Webshell patterns", "persistence", "all",
+     r"(?i)(?:eval|assert|system|passthru|shell_exec)\s*\(\s*\$_(?:GET|POST|REQUEST)|<%@\s*Page.*eval", "regex", "Webshell PHP/ASPX"),
+    ("Linux SUID abuse", "privilege-escalation", "nix",
+     r"(?i)chmod\s+[u]?\+s|find\s+/\s+-perm\s+-4000", "regex", "Abus de binaires SUID"),
+    ("Linux LD_PRELOAD", "persistence", "nix",
+     r"(?i)LD_PRELOAD|/etc/ld\.so\.preload", "string", "Persistance/hijack via LD_PRELOAD"),
+    ("Linux systemd persistence", "persistence", "nix",
+     r"(?i)systemctl\s+enable|/etc/systemd/system/.*\.service|systemd-run", "regex", "Persistance via systemd"),
+    ("Linux history tamper", "defense-evasion", "nix",
+     r"(?i)unset\s+HISTFILE|export\s+HISTSIZE=0|>\s*~/\.bash_history|history\s+-c", "regex", "Effacement de l'historique shell"),
+    ("Linux reverse shell tools", "command-and-control", "nix",
+     r"(?i)/dev/tcp/|socat\s+.*exec|ncat?\s+-e|mkfifo.*\|.*sh", "regex", "Reverse shell Linux"),
+    ("Cloud metadata access", "discovery", "all",
+     r"(?i)169\.254\.169\.254|metadata\.google\.internal|/latest/meta-data/", "regex", "Accès aux métadonnées cloud (SSRF/creds)"),
+    ("Container escape", "privilege-escalation", "nix",
+     r"(?i)/var/run/docker\.sock|nsenter\s+--target|--privileged|cap_sys_admin", "regex", "Tentative d'évasion de conteneur"),
+    ("Ransomware note", "impact", "all",
+     r"(?i)(?:README|HOW_?TO_?DECRYPT|RECOVER.*FILES|YOUR FILES.*ENCRYPTED)\.(?:txt|hta|html)", "regex", "Note de rançon"),
+    ("Anydesk/TeamViewer C2", "command-and-control", "all",
+     r"(?i)anydesk|teamviewer|atera|screenconnect|splashtop|ngrok", "string", "Outils d'accès distant détournés"),
+    ("Data staging archive", "collection", "all",
+     r"(?i)(?:7z|rar|zip)\s+a\s+-p|Compress-Archive.*-Password|makecab", "regex", "Archivage protégé avant exfiltration"),
+]
 
 # ─────────────────────────────────────────────────────────────────────────────
 # ENTRY POINT
@@ -2251,6 +2906,6 @@ if __name__ == '__main__':
             app.logger.info("app.py: syntax OK")
         except SyntaxError as e:
             app.logger.error(f"SYNTAX ERROR: {e}")
-        init_scheduler(app, db, ThreatFeed, IOC)
+        init_scheduler(app, db, ThreatFeed, IOC, yara_job=_daily_yara_update)
         app.logger.info("TITAN V3 started")
     app.run(host='0.0.0.0', port=5000, debug=False)

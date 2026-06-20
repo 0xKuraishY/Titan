@@ -157,7 +157,7 @@ async function loadTokens() {
                     ${t.description ? `<div style="font-size:11px;color:var(--text-2);margin-top:4px;">${t.description}</div>` : ''}
                 </div>
                 <div style="display:flex;gap:6px;flex-shrink:0;">
-                    ${t.token_value ? `<button onclick="navigator.clipboard.writeText('${t.token_value}')" class="btn btn-ghost btn-sm"><i class="fa-solid fa-copy"></i></button>` : ''}
+                    ${t.token_value ? `<button onclick="copyCanary('${t.token_value}')" class="btn btn-ghost btn-sm" title="{{ 'Copy trigger link' if lang=='en' else 'Copier le lien' }}"><i class="fa-solid fa-copy"></i></button>` : ''}
                     <button onclick="deleteCanary(${t.id})" class="btn btn-danger btn-sm"><i class="fa-solid fa-trash"></i></button>
                 </div>
             </div>
@@ -167,28 +167,43 @@ async function loadTokens() {
 
 async function createCanary() {
     const name = document.getElementById('c-name').value.trim();
-    if (!name) { alert('{{ "Name required" if lang=="en" else "Nom requis" }}'); return; }
+    if (!name) { toast('{{ "Name required" if lang=="en" else "Nom requis" }}', 'error'); return; }
     const payload = { name, type: selectedType, description: document.getElementById('c-desc').value, webhook_url: document.getElementById('c-webhook').value };
     try {
         const r = await fetch('/api/canary/create', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(payload) });
         const d = await r.json();
         const el = document.getElementById('create-result');
-        if (d.success) {
+        if (d.success || d.ok) {
             el.innerHTML = `<div style="padding:10px;background:var(--success-dim);border:1px solid rgba(29,122,64,0.2);border-radius:2px;margin-bottom:14px;">
                 <div style="font-family:'Helvetica',monospace;font-size:10px;color:var(--success);word-break:break-all;">${d.token_value || '{{ "Token created" if lang=="en" else "Token créé" }}'}</div>
             </div>`;
             document.getElementById('c-name').value = '';
+            document.getElementById('c-desc').value = '';
+            document.getElementById('c-webhook').value = '';
+            toast('{{ "Canary created" if lang=="en" else "Canary créé" }}', 'success');
             loadTokens();
         } else {
-            el.innerHTML = `<div style="padding:10px;background:var(--danger-dim);border:1px solid rgba(184,32,32,0.2);border-radius:2px;margin-bottom:14px;font-size:12px;color:var(--danger);">${d.error}</div>`;
+            el.innerHTML = '';
+            toast(d.error || 'Erreur', 'error');
         }
-    } catch(e) { console.error(e); }
+    } catch(e) { toast('{{ "Network error" if lang=="en" else "Erreur réseau" }}', 'error'); }
 }
 
 async function deleteCanary(id) {
-    if (!confirm('{{ "Delete this canary?" if lang=="en" else "Supprimer ce canary ?" }}')) return;
-    await fetch('/api/canary/delete/' + id, { method: 'DELETE' });
-    loadTokens();
+    const ok = await titanConfirm({ title:'{{ "Delete canary" if lang=="en" else "Supprimer le canary" }}',
+        message:'{{ "This honeytoken will be permanently removed." if lang=="en" else "Ce leurre sera définitivement supprimé." }}' });
+    if (!ok) return;
+    try {
+        const r = await fetch('/api/canary/delete/' + id, { method: 'DELETE' });
+        const d = await r.json();
+        if (d.ok) { toast('{{ "Canary deleted" if lang=="en" else "Canary supprimé" }}', 'success'); loadTokens(); }
+        else toast(d.error || 'Erreur', 'error');
+    } catch(e) { toast('{{ "Network error" if lang=="en" else "Erreur réseau" }}', 'error'); }
+}
+
+/* Copier le lien de déclenchement avec retour visuel */
+function copyCanary(val) {
+    navigator.clipboard.writeText(val).then(() => toast('{{ "Link copied" if lang=="en" else "Lien copié" }}', 'success'));
 }
 
 loadTokens();

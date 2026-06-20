@@ -8,6 +8,8 @@ import re
 import os
 import json
 import logging
+import urllib.request
+import urllib.error
 from datetime import datetime
 
 logger = logging.getLogger(__name__)
@@ -800,6 +802,100 @@ def seed_yara_rules(db, YaraRule):
         db.session.add(rule)
     db.session.commit()
     logger.info(f"YARA: {len(BUILTIN_RULES)} règles pré-installées")
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# IMPORT EN MASSE DE RÈGLES YARA DEPUIS GITHUB (sources réputées)
+# ─────────────────────────────────────────────────────────────────────────────
+# Chaque entrée : (url_raw, auteur). Les fichiers Elastic contiennent souvent
+# plusieurs règles auto-contenues → excellent rapport volume/fiabilité.
+# Un 404 sur une source est ignoré silencieusement (les autres sont importées).
+_EL = "https://raw.githubusercontent.com/elastic/protections-artifacts/main/yara/rules/"
+YARA_GITHUB_SOURCES = [
+    (_EL + "Windows_Trojan_CobaltStrike.yar",  "Elastic"),
+    (_EL + "Windows_Trojan_Metasploit.yar",    "Elastic"),
+    (_EL + "Windows_Trojan_AsyncRAT.yar",       "Elastic"),
+    (_EL + "Windows_Trojan_Emotet.yar",         "Elastic"),
+    (_EL + "Windows_Trojan_Qbot.yar",           "Elastic"),
+    (_EL + "Windows_Trojan_IcedID.yar",         "Elastic"),
+    (_EL + "Windows_Trojan_RedLineStealer.yar", "Elastic"),
+    (_EL + "Windows_Ransomware_Lockbit.yar",    "Elastic"),
+    (_EL + "Windows_Ransomware_Conti.yar",      "Elastic"),
+    (_EL + "Windows_Ransomware_Blackcat.yar",   "Elastic"),
+    (_EL + "Windows_Hacktool_Mimikatz.yar",     "Elastic"),
+    (_EL + "Windows_Hacktool_Rubeus.yar",       "Elastic"),
+    (_EL + "Linux_Trojan_Mirai.yar",            "Elastic"),
+    (_EL + "Linux_Trojan_Gafgyt.yar",           "Elastic"),
+    (_EL + "Multi_Generic_Threat.yar",          "Elastic"),
+    ("https://raw.githubusercontent.com/Neo23x0/signature-base/master/yara/thor-hacktools.yar", "Florian Roth"),
+    ("https://raw.githubusercontent.com/Neo23x0/signature-base/master/yara/gen_webshells.yar",  "Florian Roth"),
+    ("https://raw.githubusercontent.com/Yara-Rules/rules/master/malware/MALW_AZORULT.yar",       "Yara-Rules"),
+    ("https://raw.githubusercontent.com/Yara-Rules/rules/master/email/EXPLOIT_CVE.yar",          "Yara-Rules"),
+]
+
+
+def _parse_yara_text(text: str, author: str):
+    """Découpe un fichier .yar en règles individuelles (équilibrage d'accolades).
+    Extrait nom, tags et description (meta). Tolérant aux fichiers à modules."""
+    rules = []
+    for m in re.finditer(r'(?:^|\n)[ \t]*(?:private\s+|global\s+)*rule\s+([A-Za-z_]\w*)', text):
+        name = m.group(1)
+        brace = text.find('{', m.end())
+        if brace == -1:
+            continue
+        depth, i, end = 0, brace, None
+        while i < len(text):
+            c = text[i]
+            if c == '{':
+                depth += 1
+            elif c == '}':
+                depth -= 1
+                if depth == 0:
+                    end = i + 1
+                    break
+            i += 1
+        if end is None:
+            continue
+        content = text[m.start():end].strip()
+        dm = re.search(r'description\s*=\s*"([^"]{0,300})"', content)
+        desc = dm.group(1) if dm else f"Imported from {author}"
+        tm = re.search(r'rule\s+\w+\s*:\s*([^\{\n]+)\{?', content)
+        tags = tm.group(1).split() if tm else []
+        rules.append({"name": name, "content": content, "description": desc, "tags": tags})
+    return rules
+
+
+def import_rules_from_github(db, YaraRule, sources=None, max_total=2000):
+    """Importe en masse des règles YARA depuis des dépôts GitHub réputés.
+    Idempotent : ignore les règles dont le nom existe déjà. Retourne (ajoutées, sources_ok)."""
+    sources = sources or YARA_GITHUB_SOURCES
+    existing = {r.name for r in YaraRule.query.with_entities(YaraRule.name).all()}
+    added, ok_sources = 0, 0
+    for url, author in sources:
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "TITAN-DFIR/3.0"})
+            with urllib.request.urlopen(req, timeout=25) as resp:
+                text = resp.read().decode("utf-8", errors="replace")
+            parsed = _parse_yara_text(text, author)
+            if parsed:
+                ok_sources += 1
+            for r in parsed:
+                if r["name"] in existing or added >= max_total:
+                    continue
+                existing.add(r["name"])
+                db.session.add(YaraRule(
+                    name=r["name"], content=r["content"], description=r["description"][:300],
+                    severity="high", author=author, tags=json.dumps(r["tags"]),
+                    regex_fallback=json.dumps([]), is_active=True, hit_count=0,
+                ))
+                added += 1
+            db.session.commit()
+            logger.info(f"YARA import {url.split('/')[-1]}: {len(parsed)} règles ({author})")
+        except Exception as e:
+            logger.warning(f"YARA import skip {url}: {e}")
+            db.session.rollback()
+    logger.info(f"YARA import GitHub terminé: +{added} règles depuis {ok_sources} sources")
+    return added, ok_sources
 
 
 def scan_machine_data(machine_text: str, db, YaraRule, YaraHit, machine_id: int):

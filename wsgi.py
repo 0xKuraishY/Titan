@@ -14,7 +14,8 @@ Exemples :
     gunicorn --bind 0.0.0.0:8000 --workers 4 wsgi:application
 """
 
-from app import app as application, db, _create_defaults, init_scheduler, ThreatFeed, IOC
+from app import (app as application, db, _create_defaults, init_scheduler,
+                 ThreatFeed, IOC, _daily_yara_update)
 
 # Initialisation unique au chargement du module par le serveur WSGI.
 with application.app_context():
@@ -22,7 +23,7 @@ with application.app_context():
     _create_defaults()
     db.session.commit()
     # Planificateur de pull des threat feeds (no-op si APScheduler absent).
-    init_scheduler(application, db, ThreatFeed, IOC)
+    init_scheduler(application, db, ThreatFeed, IOC, yara_job=_daily_yara_update)
     application.logger.info("TITAN V3 prêt (WSGI)")
 
 

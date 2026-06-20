@@ -38,17 +38,17 @@
                     <div class="mono" style="font-size:10px;color:var(--text-3);">{{ f.url[:50] }}…</div>
                 </td>
                 <td><span class="tag">{{ f.type|upper }}</span></td>
-                <td>
+                <td id="feed-status-{{ f.id }}">
                     {% if f.is_active %}
                     <span style="display:flex;align-items:center;gap:6px;color:var(--success);font-family:'Helvetica',monospace;font-size:10px;font-weight:600;"><span class="status-dot online"></span>{{ 'ACTIVE' if lang=='en' else 'ACTIF' }}</span>
                     {% else %}
                     <span style="display:flex;align-items:center;gap:6px;color:var(--text-3);font-family:'Helvetica',monospace;font-size:10px;"><span class="status-dot offline"></span>{{ 'INACTIVE' if lang=='en' else 'INACTIF' }}</span>
                     {% endif %}
                 </td>
-                <td class="mono" style="font-size:10px;color:var(--text-2);">{{ f.last_pull.strftime('%Y-%m-%d %H:%M') if f.last_pull else '-' }}</td>
-                <td><span style="font-family:'Hanken Grotesk',sans-serif;font-weight:700;font-size:18px;color:var(--accent);">{{ f.ioc_count or 0 }}</span></td>
+                <td class="mono" id="feed-pull-{{ f.id }}" style="font-size:10px;color:var(--text-2);">{{ f.last_pull.strftime('%Y-%m-%d %H:%M') if f.last_pull else '-' }}</td>
+                <td><span id="feed-ioc-{{ f.id }}" style="font-family:'Hanken Grotesk',sans-serif;font-weight:700;font-size:18px;color:var(--accent);">{{ f.ioc_count or 0 }}</span></td>
                 <td style="text-align:right;">
-                    <button onclick="toggle({{ f.id }}, this)" class="btn btn-ghost btn-sm">
+                    <button onclick="toggle({{ f.id }}, this)" data-active="{{ '1' if f.is_active else '0' }}" id="feed-btn-{{ f.id }}" class="btn btn-ghost btn-sm">
                         {% if f.is_active %}<i class="fa-solid fa-pause"></i> {{ 'Disable' if lang=='en' else 'Désactiver' }}{% else %}<i class="fa-solid fa-play"></i> {{ 'Enable' if lang=='en' else 'Activer' }}{% endif %}
                     </button>
                 </td>
@@ -81,21 +81,65 @@
 
 {% block scripts %}
 <script>
+let _pollTimer = null;
+
+function applyStatus(d) {
+    (d.feeds || []).forEach(f => {
+        const ioc = document.getElementById('feed-ioc-' + f.id);
+        const pull = document.getElementById('feed-pull-' + f.id);
+        if (ioc) ioc.textContent = f.ioc_count;
+        if (pull) pull.textContent = f.last_pull;
+    });
+}
+
+async function pollStatus() {
+    try {
+        const d = await (await fetch('/api/feeds/status')).json();
+        applyStatus(d);
+        const btn = document.getElementById('pull-btn');
+        if (d.running) {
+            return true;  // continuer le polling
+        } else {
+            clearInterval(_pollTimer); _pollTimer = null;
+            btn.disabled = false;
+            btn.innerHTML = '<i class="fa-solid fa-rotate"></i> {{ "Pull now" if lang=="en" else "Pull maintenant" }}';
+            if (d.error) toast('{{ "Error:" if lang=="en" else "Erreur :" }} ' + d.error, 'error');
+            else toast(`+${d.new} {{ "new IOCs imported" if lang=="en" else "nouveaux IOCs importés" }} · ${d.total_iocs} total`, 'success');
+            return false;
+        }
+    } catch(e) { return true; }
+}
+
 async function pullNow() {
     const btn = document.getElementById('pull-btn');
     btn.disabled = true;
-    btn.innerHTML = '<i class="fa-solid fa-rotate fa-spin"></i> {{ "In progress…" if lang=="en" else "En cours…" }}';
+    btn.innerHTML = '<i class="fa-solid fa-rotate fa-spin"></i> {{ "Pulling…" if lang=="en" else "Récupération…" }}';
     const r = await fetch('/api/feeds/pull', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}' });
     const d = await r.json();
-    btn.disabled = false;
-    btn.innerHTML = '<i class="fa-solid fa-rotate"></i> {{ "Pull now" if lang=="en" else "Pull maintenant" }}';
-    if (d.ok) { alert(`✓ +${d.new_iocs} {{ "new IOCs imported" if lang=="en" else "nouveaux IOCs importés" }}`); location.reload(); }
-    else alert('{{ "Error:" if lang=="en" else "Erreur :" }} ' + d.error);
+    if (!d.ok) { btn.disabled = false; btn.innerHTML = '<i class="fa-solid fa-rotate"></i> Pull'; toast(d.error || 'Erreur', 'error'); return; }
+    toast('{{ "Pull started in background…" if lang=="en" else "Récupération lancée en arrière-plan…" }}', 'info');
+    if (!_pollTimer) _pollTimer = setInterval(pollStatus, 2500);
+    pollStatus();
 }
-async function toggle(id) {
+
+async function toggle(id, btn) {
     const r = await fetch('/api/feeds/toggle/' + id, { method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}' });
     const d = await r.json();
-    if (d.ok) location.reload();
+    if (!d.ok) { toast(d.error || 'Erreur', 'error'); return; }
+    // Mise à jour de la ligne sans rechargement
+    const active = d.is_active;
+    btn.dataset.active = active ? '1' : '0';
+    btn.innerHTML = active
+        ? '<i class="fa-solid fa-pause"></i> {{ "Disable" if lang=="en" else "Désactiver" }}'
+        : '<i class="fa-solid fa-play"></i> {{ "Enable" if lang=="en" else "Activer" }}';
+    const st = document.getElementById('feed-status-' + id);
+    if (st) st.innerHTML = active
+        ? '<span style="display:flex;align-items:center;gap:6px;color:var(--success);font-family:monospace;font-size:10px;font-weight:600;"><span class="status-dot online"></span>{{ "ACTIVE" if lang=="en" else "ACTIF" }}</span>'
+        : '<span style="display:flex;align-items:center;gap:6px;color:var(--text-3);font-family:monospace;font-size:10px;"><span class="status-dot offline"></span>{{ "INACTIVE" if lang=="en" else "INACTIF" }}</span>';
+    toast('{{ "Feed updated" if lang=="en" else "Feed mis à jour" }}', 'success');
 }
+
+// Si un pull tourne déjà (lancé ailleurs), reprendre le suivi à l'ouverture
+(async () => { const d = await (await fetch('/api/feeds/status')).json(); if (d.running) { document.getElementById('pull-btn').disabled = true; document.getElementById('pull-btn').innerHTML = '<i class="fa-solid fa-rotate fa-spin"></i> {{ "Pulling…" if lang=="en" else "Récupération…" }}'; _pollTimer = setInterval(pollStatus, 2500); } })();
 </script>
 {% endblock %}

@@ -156,9 +156,9 @@ document.getElementById('upload-form').addEventListener('submit', async (e) => {
         const r = await fetch('/api/upload_evidence', { method: 'POST', body: formData });
         clearInterval(iv); bar.style.width = '100%';
         const d = await r.json();
-        if (d.ok) { window.location.href = '/forensic/' + d.uuid; }
-        else { alert('{{ "Error:" if lang=="en" else "Erreur :" }} ' + (d.error || 'Erreur inconnue')); document.getElementById('progress-overlay').style.display = 'none'; }
-    } catch(err) { alert('{{ "Upload error" if lang=="en" else "Erreur upload" }}'); document.getElementById('progress-overlay').style.display = 'none'; }
+        if (d.ok) { toast('{{ "Evidence analyzed" if lang=="en" else "Preuve analysée" }}', 'success'); setTimeout(()=>{ window.location.href = '/forensic/view/' + d.uuid; }, 500); }
+        else { toast('{{ "Error:" if lang=="en" else "Erreur :" }} ' + (d.error || 'Erreur inconnue'), 'error'); document.getElementById('progress-overlay').style.display = 'none'; }
+    } catch(err) { toast('{{ "Upload error" if lang=="en" else "Erreur upload" }}', 'error'); document.getElementById('progress-overlay').style.display = 'none'; }
 });
 </script>
 {% endblock %}

@@ -1,0 +1,113 @@
+{% extends "base.html" %}
+{% block title %}CVE Watch{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <div class="page-title">CVE Watch</div>
+        <div class="page-subtitle">{{ 'Actively exploited vulnerabilities (CISA KEV) → Sekoia' if lang=='en' else 'Vulnérabilités activement exploitées (CISA KEV) → Sekoia' }}</div>
+    </div>
+    <div style="display:flex;align-items:center;gap:8px;">
+        <button onclick="cvePull(this)" class="btn btn-ghost"><i class="fa-solid fa-cloud-arrow-down"></i> {{ 'Pull KEV' if lang=='en' else 'Récupérer KEV' }}</button>
+        <button onclick="cveForward(this)" class="btn btn-primary" {{ '' if sekoia_ready else 'disabled title="Configurez Sekoia"' }}>
+            <i class="fa-solid fa-paper-plane"></i> {{ 'Forward to Sekoia' if lang=='en' else 'Envoyer à Sekoia' }}
+            {% if pending %}<span style="margin-left:6px;background:rgba(255,255,255,.25);padding:1px 6px;border-radius:8px;font-size:10px;">{{ pending }}</span>{% endif %}
+        </button>
+    </div>
+</div>
+
+<!-- Configuration Sekoia -->
+<div class="card" style="margin-bottom:14px;">
+    <div class="card-header">
+        <div class="card-title"><i class="fa-solid fa-plug" style="margin-right:8px;color:var(--text-3);font-size:11px;"></i>{{ 'Sekoia intake' if lang=='en' else 'Intake Sekoia' }}</div>
+        {% if sekoia_ready %}
+        <span style="display:inline-flex;align-items:center;gap:6px;font-size:11px;font-weight:700;color:var(--success);"><span style="width:7px;height:7px;border-radius:50%;background:var(--success);"></span>{{ 'Connected' if lang=='en' else 'Configurée' }}</span>
+        {% else %}
+        <span style="display:inline-flex;align-items:center;gap:6px;font-size:11px;font-weight:700;color:var(--warning);"><span style="width:7px;height:7px;border-radius:50%;background:var(--warning);"></span>{{ 'Not configured' if lang=='en' else 'Non configurée' }}</span>
+        {% endif %}
+    </div>
+    <div class="card-body">
+        <p style="font-size:12px;color:var(--text-2);line-height:1.6;margin-bottom:12px;">
+            {{ 'Configure your Sekoia intake URL and key. You can set up the intake on the Sekoia side later — TITAN will start forwarding once both fields are filled.' if lang=='en' else "Renseignez l'URL d'intake Sekoia et la clé. Vous pourrez créer l'intake côté Sekoia plus tard — TITAN transférera dès que les deux champs sont remplis." }}
+        </p>
+        <form method="POST" action="{{ url_for('sekoia_config') }}" style="display:grid;grid-template-columns:3fr 2fr auto;gap:12px;align-items:flex-end;">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <div class="form-group">
+                <label class="form-label">Intake URL</label>
+                <input type="url" name="sekoia_url" value="{{ sekoia_url }}" class="form-input mono" style="font-size:11px;" placeholder="https://intake.sekoia.io/...">
+            </div>
+            <div class="form-group">
+                <label class="form-label">Intake key</label>
+                <input type="password" name="sekoia_key" class="form-input mono" style="font-size:11px;" placeholder="{{ '•••••••• (laisser vide = inchangé)' if sekoia_ready else 'clé intake' }}">
+            </div>
+            <button type="submit" class="btn btn-primary"><i class="fa-solid fa-floppy-disk"></i> {{ 'Save' if lang=='en' else 'Enregistrer' }}</button>
+        </form>
+    </div>
+</div>
+
+<!-- Table CVE -->
+<div class="card">
+    <div class="card-header">
+        <div class="card-title"><i class="fa-solid fa-triangle-exclamation" style="margin-right:8px;color:var(--danger);font-size:11px;"></i>{{ cves|length }} CVE</div>
+    </div>
+    <div class="card-body" style="padding:0;">
+        <table style="width:100%;border-collapse:collapse;font-size:12.5px;">
+            <thead>
+                <tr style="border-bottom:1px solid var(--border);">
+                    <th style="text-align:left;padding:10px 14px;color:var(--text-3);font-size:10px;letter-spacing:.08em;text-transform:uppercase;">CVE</th>
+                    <th style="text-align:left;padding:10px 14px;color:var(--text-3);font-size:10px;letter-spacing:.08em;text-transform:uppercase;">{{ 'Severity' if lang=='en' else 'Sévérité' }}</th>
+                    <th style="text-align:left;padding:10px 14px;color:var(--text-3);font-size:10px;letter-spacing:.08em;text-transform:uppercase;">{{ 'Vendor / Product' if lang=='en' else 'Éditeur / Produit' }}</th>
+                    <th style="text-align:left;padding:10px 14px;color:var(--text-3);font-size:10px;letter-spacing:.08em;text-transform:uppercase;">{{ 'Description' }}</th>
+                    <th style="text-align:left;padding:10px 14px;color:var(--text-3);font-size:10px;letter-spacing:.08em;text-transform:uppercase;">{{ 'Added' if lang=='en' else 'Ajoutée' }}</th>
+                    <th style="text-align:left;padding:10px 14px;color:var(--text-3);font-size:10px;letter-spacing:.08em;text-transform:uppercase;">Sekoia</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for c in cves %}
+                <tr style="border-bottom:1px solid var(--border);">
+                    <td style="padding:9px 14px;"><a href="https://nvd.nist.gov/vuln/detail/{{ c.cve_id }}" target="_blank" class="mono" style="font-size:11px;color:var(--accent);font-weight:600;">{{ c.cve_id }}</a></td>
+                    <td style="padding:9px 14px;"><span style="font-size:10px;font-weight:700;color:var(--critical);text-transform:uppercase;">{{ c.severity }}{% if c.known_exploited %} · KEV{% endif %}</span></td>
+                    <td style="padding:9px 14px;color:var(--text-2);">{{ c.vendor }} {% if c.product %}<span style="color:var(--text-3);">/ {{ c.product }}</span>{% endif %}</td>
+                    <td style="padding:9px 14px;color:var(--text-3);font-size:11px;max-width:380px;">{{ (c.description or '')[:160] }}</td>
+                    <td style="padding:9px 14px;font-family:'Helvetica',monospace;color:var(--text-3);white-space:nowrap;">{{ c.published.strftime('%Y-%m-%d') if c.published else '-' }}</td>
+                    <td style="padding:9px 14px;">
+                        {% if c.forwarded_sekoia %}
+                        <span style="font-size:11px;color:var(--success);"><i class="fa-solid fa-check"></i> {{ 'sent' if lang=='en' else 'envoyée' }}</span>
+                        {% else %}
+                        <span style="font-size:11px;color:var(--text-3);">—</span>
+                        {% endif %}
+                    </td>
+                </tr>
+                {% else %}
+                <tr><td colspan="6" style="padding:28px;text-align:center;color:var(--text-3);">{{ 'No CVE yet — click “Pull KEV”.' if lang=='en' else 'Aucune CVE — cliquez sur « Récupérer KEV ».' }}</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+async function cvePull(btn) {
+    btn.disabled = true; const old = btn.innerHTML; btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> ...';
+    try {
+        const r = await fetch('{{ url_for("api_cve_pull") }}', { method:'POST', headers:{'Content-Type':'application/json'}, body:'{}' });
+        const d = await r.json();
+        if (d.ok) { toast(d.new + ' {{ "new CVE" if lang=="en" else "nouvelles CVE" }}', 'success'); setTimeout(()=>location.reload(), 800); }
+        else toast(d.error || 'Erreur', 'error');
+    } catch(e) { toast('{{ "Network error" if lang=="en" else "Erreur réseau" }}', 'error'); }
+    finally { btn.disabled = false; btn.innerHTML = old; }
+}
+async function cveForward(btn) {
+    btn.disabled = true; const old = btn.innerHTML; btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> ...';
+    try {
+        const r = await fetch('{{ url_for("api_cve_forward") }}', { method:'POST', headers:{'Content-Type':'application/json'}, body:'{}' });
+        const d = await r.json();
+        if (d.ok) { toast(d.sent + ' {{ "forwarded" if lang=="en" else "envoyées" }}' + (d.failed ? ', ' + d.failed + ' échecs' : ''), d.failed ? 'info' : 'success'); setTimeout(()=>location.reload(), 900); }
+        else toast(d.error || 'Erreur', 'error');
+    } catch(e) { toast('{{ "Network error" if lang=="en" else "Erreur réseau" }}', 'error'); }
+    finally { btn.disabled = false; btn.innerHTML = old; }
+}
+</script>
+{% endblock %}

@@ -103,7 +103,7 @@
                             <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                             <button type="submit" class="btn btn-ghost btn-sm" title="{{ 'Reset password' if lang=='en' else 'Réinitialiser' }}"><i class="fa-solid fa-rotate-left"></i></button>
                         </form>
-                        <form method="POST" action="{{ url_for('admin_action', user_id=u.id, action='delete') }}" style="display:inline;" onsubmit="return confirm('{{ 'Delete ' + u.username + '?' if lang=='en' else 'Supprimer ' + u.username + ' ?' }}')">
+                        <form method="POST" action="{{ url_for('admin_action', user_id=u.id, action='delete') }}" style="display:inline;" onsubmit="return titanConfirmSubmit(this, '{{ 'Delete ' + u.username + '?' if lang=='en' else 'Supprimer ' + u.username + ' ?' }}')">
                             <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                             <button type="submit" class="btn btn-danger btn-sm"><i class="fa-solid fa-trash"></i></button>
                         </form>

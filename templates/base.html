@@ -712,6 +712,80 @@
             --bg-elevated:var(--surface-3);
             --border-mid: var(--border-strong);
         }
+
+        /* ─────────────────────────────────────────────────────────────
+           COUCHE UX PREMIUM — transitions, micro-interactions, palette ⌘K
+           (purement additif : n'altère pas la structure existante)
+           ───────────────────────────────────────────────────────────── */
+
+        /* Apparition douce du contenu de page */
+        @keyframes titan-fade-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+        .page-content > * { animation: titan-fade-in .28s cubic-bezier(.16,.84,.44,1) both; }
+
+        /* Respect de l'accessibilité (utilisateurs sensibles au mouvement) */
+        @media (prefers-reduced-motion: reduce) {
+            * { animation-duration: .001ms !important; transition-duration: .001ms !important; }
+        }
+
+        /* Micro-interactions globales */
+        .nav-link { transition: background .14s ease, color .14s ease, padding-left .14s ease; }
+        .nav-link:hover { padding-left: 20px; }
+        .card { transition: border-color .16s ease, box-shadow .2s ease, transform .2s ease; }
+        .card:hover { box-shadow: 0 6px 22px -14px rgba(0,0,0,.35); }
+        .btn { transition: background .14s ease, color .14s ease, border-color .14s ease, transform .08s ease, box-shadow .14s ease; }
+        .btn:active { transform: translateY(1px) scale(.99); }
+        .ctrl-btn, .theme-toggle, .tenant-pill { transition: background .14s ease, border-color .14s ease, transform .08s ease; }
+        .ctrl-btn:active, .theme-toggle:active { transform: translateY(1px); }
+
+        /* Touche clavier stylée (<kbd>) */
+        kbd {
+            font-family: 'Helvetica', monospace; font-size: 10px; line-height: 1;
+            padding: 3px 6px; border: 1px solid var(--border-strong); border-bottom-width: 2px;
+            border-radius: var(--radius-md); background: var(--surface-3); color: var(--text-2);
+            min-width: 18px; display: inline-flex; align-items: center; justify-content: center;
+        }
+
+        /* ── Palette de commandes (⌘K) ── */
+        .cmdk-overlay {
+            position: fixed; inset: 0; z-index: 500; display: none;
+            background: rgba(10,9,8,.42); backdrop-filter: blur(3px);
+            align-items: flex-start; justify-content: center; padding-top: 12vh;
+        }
+        .cmdk-overlay.open { display: flex; animation: titan-fade-in .14s ease both; }
+        .cmdk-panel {
+            width: min(620px, 92vw); max-height: 64vh; display: flex; flex-direction: column;
+            background: var(--surface-2); border: 1px solid var(--border-strong);
+            border-radius: var(--radius-md); box-shadow: 0 24px 70px -20px rgba(0,0,0,.55); overflow: hidden;
+            animation: titan-fade-in .18s cubic-bezier(.16,.84,.44,1) both;
+        }
+        .cmdk-head { display: flex; align-items: center; gap: 10px; padding: 13px 16px; border-bottom: 1px solid var(--border); }
+        .cmdk-head i { color: var(--text-3); font-size: 14px; }
+        .cmdk-input {
+            flex: 1; border: none; outline: none; background: transparent; color: var(--text-1);
+            font-family: 'Helvetica', sans-serif; font-size: 15px;
+        }
+        .cmdk-input::placeholder { color: var(--text-3); }
+        .cmdk-list { overflow-y: auto; padding: 6px; }
+        .cmdk-group { font-size: 9px; letter-spacing: .12em; text-transform: uppercase; color: var(--text-3);
+                      padding: 9px 12px 5px; font-weight: 700; }
+        .cmdk-item {
+            display: flex; align-items: center; gap: 12px; padding: 9px 12px; cursor: pointer;
+            border-radius: var(--radius-md); color: var(--text-2); border: 1px solid transparent;
+        }
+        .cmdk-item .ci-ic { width: 18px; text-align: center; color: var(--text-3); font-size: 13px; flex-shrink: 0; }
+        .cmdk-item .ci-label { flex: 1; font-size: 13.5px; color: var(--text-1); }
+        .cmdk-item .ci-hint { font-size: 10px; color: var(--text-3); font-family: 'Helvetica', monospace; }
+        .cmdk-item.active { background: var(--accent-dim); border-color: var(--accent); color: var(--text-1); }
+        .cmdk-item.active .ci-ic { color: var(--accent); }
+        .cmdk-empty { padding: 28px 12px; text-align: center; color: var(--text-3); font-size: 12.5px; }
+        .cmdk-foot {
+            display: flex; align-items: center; gap: 16px; padding: 9px 16px; border-top: 1px solid var(--border);
+            font-size: 10px; color: var(--text-3); flex-wrap: wrap;
+        }
+        .cmdk-foot span { display: inline-flex; align-items: center; gap: 5px; }
+
+        /* Bouton d'astuce ⌘K dans la barre de recherche */
+        .kbd-hint { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); pointer-events: none; opacity: .8; }
     </style>
 </head>
 <body>
@@ -759,10 +833,16 @@
             <a href="{{ url_for('overview_page') }}" class="nav-link {{ 'active' if request.endpoint == 'overview_page' else '' }}">
                 <i class="fa-solid fa-earth-europe nav-icon"></i> Overview
             </a>
+            <a href="{{ url_for('cve_page') }}" class="nav-link {{ 'active' if request.endpoint == 'cve_page' else '' }}">
+                <i class="fa-solid fa-triangle-exclamation nav-icon"></i> CVE Watch
+            </a>
             {% endif %}
 
             <div class="sidebar-sep"></div>
             <div class="nav-section">{{ 'Account' if lang=='en' else 'Compte' }}</div>
+            <a href="{{ url_for('docs_page') }}" class="nav-link {{ 'active' if request.endpoint == 'docs_page' else '' }}">
+                <i class="fa-solid fa-book nav-icon"></i> {{ 'Documentation' if lang=='en' else 'Documentation' }}
+            </a>
             <a href="{{ url_for('profile') }}" class="nav-link {{ 'active' if request.endpoint == 'profile' else '' }}">
                 <i class="fa-solid fa-circle-user nav-icon"></i> {{ 'Profile' if lang=='en' else 'Profil' }}
             </a>
@@ -775,6 +855,18 @@
                 {% if unread_contacts|default(0) > 0 %}
                 <span class="nav-badge">{{ unread_contacts }}</span>
                 {% endif %}
+            </a>
+            <a href="{{ url_for('tenants_page') }}" class="nav-link {{ 'active' if request.endpoint == 'tenants_page' else '' }}">
+                <i class="fa-solid fa-building nav-icon"></i> {{ 'Tenants' if lang=='en' else 'Tenants' }}
+            </a>
+            <a href="{{ url_for('groups_page') }}" class="nav-link {{ 'active' if request.endpoint == 'groups_page' else '' }}">
+                <i class="fa-solid fa-users-gear nav-icon"></i> {{ 'Groups' if lang=='en' else 'Groupes' }}
+            </a>
+            <a href="{{ url_for('audit_log_page') }}" class="nav-link {{ 'active' if request.endpoint == 'audit_log_page' else '' }}">
+                <i class="fa-solid fa-clipboard-list nav-icon"></i> {{ 'Audit Log' if lang=='en' else "Journal d'audit" }}
+            </a>
+            <a href="{{ url_for('api_tokens_page') }}" class="nav-link {{ 'active' if request.endpoint == 'api_tokens_page' else '' }}">
+                <i class="fa-solid fa-key nav-icon"></i> {{ 'API Tokens' if lang=='en' else 'Jetons API' }}
             </a>
             {% endif %}
         </nav>
@@ -799,6 +891,7 @@
                     <input type="text" id="global-search" class="search-input"
                         placeholder="{{ 'Machines, tickets…' if lang=='en' else 'Machines, tickets…' }}"
                         oninput="doSearch(this.value)" autocomplete="off">
+                    <span class="kbd-hint" onclick="cmdkOpen()" style="pointer-events:auto;cursor:pointer;"><kbd>Ctrl</kbd> <kbd>K</kbd></span>
                     <div id="search-results" class="search-results"></div>
                 </div>
             </div>
@@ -828,6 +921,10 @@
                     </div>
                     <div class="tenant-dropdown" id="tenant-dropdown">
                         <div class="tenant-dropdown-header">{{ 'Switch tenant' if lang=='en' else 'Changer' }}</div>
+                        <div class="tenant-option {{ 'current' if not active_tenant else '' }}" onclick="switchTenant(0)">
+                            <span class="status-dot {{ 'online' if not active_tenant else 'offline' }}"></span>
+                            {{ 'All tenants' if lang=='en' else 'Tous les tenants' }}
+                        </div>
                         {% for t in user_tenants %}
                         <div class="tenant-option {{ 'current' if (active_tenant and active_tenant.id == t.id) else '' }}"
                              onclick="switchTenant({{ t.id }})">
@@ -888,6 +985,47 @@
         </div><!-- /page-content -->
     </div><!-- /main-area -->
 </div><!-- /app-layout -->
+{% endif %}
+
+{% if current_user.is_authenticated and request.endpoint not in ['login', 'setup', 'contact'] %}
+<!-- ── PALETTE DE COMMANDES (⌘K / Ctrl+K) ── -->
+<div class="cmdk-overlay" id="cmdk" role="dialog" aria-modal="true">
+    <div class="cmdk-panel">
+        <div class="cmdk-head">
+            <i class="fa-solid fa-magnifying-glass"></i>
+            <input type="text" class="cmdk-input" id="cmdk-input"
+                   placeholder="{{ 'Search a page, an action, a machine…' if lang=='en' else 'Rechercher une page, une action, une machine…' }}"
+                   autocomplete="off" spellcheck="false">
+            <kbd>Esc</kbd>
+        </div>
+        <div class="cmdk-list" id="cmdk-list"></div>
+        <div class="cmdk-foot">
+            <span><kbd>↑</kbd><kbd>↓</kbd> {{ 'navigate' if lang=='en' else 'naviguer' }}</span>
+            <span><kbd>↵</kbd> {{ 'open' if lang=='en' else 'ouvrir' }}</span>
+            <span><kbd>?</kbd> {{ 'shortcuts' if lang=='en' else 'raccourcis' }}</span>
+        </div>
+    </div>
+</div>
+
+<!-- ── AIDE RACCOURCIS (?) ── -->
+<div class="cmdk-overlay" id="shortcuts-help" role="dialog" aria-modal="true">
+    <div class="cmdk-panel" style="width:min(440px,92vw);">
+        <div class="cmdk-head"><i class="fa-solid fa-keyboard"></i>
+            <span style="font-weight:700;color:var(--text-1);font-size:14px;">{{ 'Keyboard shortcuts' if lang=='en' else 'Raccourcis clavier' }}</span>
+        </div>
+        <div class="cmdk-list" style="padding:10px 14px;">
+            <div class="cmdk-item"><span class="ci-label">{{ 'Command palette' if lang=='en' else 'Palette de commandes' }}</span><span><kbd>Ctrl</kbd> <kbd>K</kbd></span></div>
+            <div class="cmdk-item"><span class="ci-label">{{ 'Focus search' if lang=='en' else 'Focus recherche' }}</span><span><kbd>/</kbd></span></div>
+            <div class="cmdk-item"><span class="ci-label">Dashboard</span><span><kbd>g</kbd> <kbd>d</kbd></span></div>
+            <div class="cmdk-item"><span class="ci-label">Forensic Hub</span><span><kbd>g</kbd> <kbd>f</kbd></span></div>
+            <div class="cmdk-item"><span class="ci-label">YARA</span><span><kbd>g</kbd> <kbd>y</kbd></span></div>
+            <div class="cmdk-item"><span class="ci-label">Hunt</span><span><kbd>g</kbd> <kbd>h</kbd></span></div>
+            <div class="cmdk-item"><span class="ci-label">Canary</span><span><kbd>g</kbd> <kbd>c</kbd></span></div>
+            <div class="cmdk-item"><span class="ci-label">{{ 'Toggle theme' if lang=='en' else 'Basculer le thème' }}</span><span><kbd>g</kbd> <kbd>t</kbd></span></div>
+            <div class="cmdk-item"><span class="ci-label">{{ 'Close / cancel' if lang=='en' else 'Fermer / annuler' }}</span><span><kbd>Esc</kbd></span></div>
+        </div>
+    </div>
+</div>
 {% endif %}
 
 <script>
@@ -998,6 +1136,256 @@ function closeModal(id) {
     const el = document.getElementById(id);
     if (el) { el.style.display = 'none'; el.classList.remove('open'); }
 }
+
+/* ════════════════════════════════════════════════════════════════════
+   API TOAST CÔTÉ CLIENT  —  window.toast(message, type)
+   type ∈ { success, error, info }. Réutilise le style .toast existant.
+   ════════════════════════════════════════════════════════════════════ */
+window.toast = function(message, type = 'info') {
+    let box = document.getElementById('toast-container');
+    if (!box) {  // pages sans layout (login) : créer un conteneur volant
+        box = document.createElement('div');
+        box.id = 'toast-container';
+        box.style.cssText = 'position:fixed;top:18px;right:18px;z-index:600;display:flex;flex-direction:column;gap:6px;';
+        document.body.appendChild(box);
+    }
+    const icons = { success: 'fa-circle-check', error: 'fa-circle-xmark', info: 'fa-circle-info' };
+    const colors = { success: 'var(--success)', error: 'var(--danger)', info: 'var(--accent)' };
+    const el = document.createElement('div');
+    el.className = 'toast toast-' + type;
+    el.style.pointerEvents = 'auto';
+    el.innerHTML = `<i class="fa-solid ${icons[type] || icons.info}" style="color:${colors[type] || colors.info};margin-top:2px;font-size:12px;"></i><span>${message}</span>`;
+    el.onclick = () => el.remove();
+    box.appendChild(el);
+    setTimeout(() => { el.style.transition = 'all .3s'; el.style.opacity = '0'; el.style.transform = 'translateX(16px)'; setTimeout(() => el.remove(), 300); }, 4200);
+};
+
+/* ════════════════════════════════════════════════════════════════════
+   CONFIRMATION INTÉGRÉE  —  await titanConfirm({title, message, danger})
+   Remplace le confirm() natif par une modale stylée. Renvoie une Promise<bool>.
+   ════════════════════════════════════════════════════════════════════ */
+window.titanConfirm = function(opts) {
+    if (typeof opts === 'string') opts = { message: opts };
+    opts = opts || {};
+    const danger = opts.danger !== false;  // rouge par défaut (action destructive)
+    return new Promise((resolve) => {
+        const ov = document.createElement('div');
+        ov.className = 'cmdk-overlay open';
+        ov.style.zIndex = '700';
+        ov.style.alignItems = 'center';
+        ov.style.paddingTop = '0';
+        const accent = danger ? 'var(--danger)' : 'var(--accent)';
+        ov.innerHTML = `
+          <div class="cmdk-panel" style="width:min(420px,92vw);">
+            <div style="padding:20px;">
+              <div style="display:flex;align-items:center;gap:12px;margin-bottom:10px;">
+                <i class="fa-solid ${danger ? 'fa-triangle-exclamation' : 'fa-circle-question'}" style="color:${accent};font-size:18px;"></i>
+                <div style="font-weight:700;font-size:15px;color:var(--text-1);">${opts.title || '{{ "Confirm" if lang=="en" else "Confirmation" }}'}</div>
+              </div>
+              <div style="font-size:13px;color:var(--text-2);line-height:1.6;">${opts.message || '{{ "Are you sure?" if lang=="en" else "Êtes-vous sûr ?" }}'}</div>
+            </div>
+            <div style="display:flex;gap:8px;justify-content:flex-end;padding:14px 20px;border-top:1px solid var(--border);">
+              <button class="btn btn-ghost" data-act="cancel">${opts.cancelText || '{{ "Cancel" if lang=="en" else "Annuler" }}'}</button>
+              <button class="btn" data-act="ok" style="background:${accent};color:#fff;border-color:${accent};">${opts.okText || '{{ "Confirm" if lang=="en" else "Confirmer" }}'}</button>
+            </div>
+          </div>`;
+        document.body.appendChild(ov);
+        const done = (val) => { ov.remove(); document.removeEventListener('keydown', onKey); resolve(val); };
+        const onKey = (e) => { if (e.key === 'Escape') done(false); if (e.key === 'Enter') done(true); };
+        ov.querySelector('[data-act="ok"]').onclick = () => done(true);
+        ov.querySelector('[data-act="cancel"]').onclick = () => done(false);
+        ov.addEventListener('click', (e) => { if (e.target === ov) done(false); });
+        document.addEventListener('keydown', onKey);
+        setTimeout(() => ov.querySelector('[data-act="ok"]').focus(), 40);
+    });
+};
+
+/* Confirmation pour les formulaires HTML : usage
+   <form ... onsubmit="return titanConfirmSubmit(this, 'message')"> */
+window.titanConfirmSubmit = function(form, message, title) {
+    titanConfirm({ message, title }).then(ok => {
+        if (ok) HTMLFormElement.prototype.submit.call(form);  // soumet sans re-déclencher onsubmit
+    });
+    return false;  // bloque la soumission immédiate
+};
+
+/* ════════════════════════════════════════════════════════════════════
+   PALETTE DE COMMANDES (⌘K / Ctrl+K)
+   ════════════════════════════════════════════════════════════════════ */
+{% if current_user.is_authenticated and request.endpoint not in ['login','setup','contact'] %}
+const TITAN_COMMANDS = [
+  // ── Navigation ──
+  { g:'Navigation', icon:'fa-grip',          label:'Dashboard',      hint:'g d', url:'{{ url_for("dashboard") }}' },
+  { g:'Navigation', icon:'fa-microscope',    label:'Forensic Hub',   hint:'g f', url:'{{ url_for("forensic_hub") }}' },
+  { g:'Navigation', icon:'fa-code',          label:'YARA',           hint:'g y', url:'{{ url_for("yara_page") }}' },
+  { g:'Navigation', icon:'fa-crosshairs',    label:'Hunt',           hint:'g h', url:'{{ url_for("hunt_page") }}' },
+  { g:'Navigation', icon:'fa-bell',          label:'Canary',         hint:'g c', url:'{{ url_for("canary_page") }}' },
+  { g:'Navigation', icon:'fa-box-archive',   label:'Arsenal',        hint:'',    url:'{{ url_for("downloads") }}' },
+  { g:'Navigation', icon:'fa-book',          label:'Documentation',  hint:'', url:'{{ url_for("docs_page") }}' },
+  { g:'Navigation', icon:'fa-circle-user',   label:'{{ "Profile" if lang=="en" else "Profil" }}', hint:'', url:'{{ url_for("profile") }}' },
+  {% if current_user.role == 'admin' %}
+  { g:'Navigation', icon:'fa-rss',           label:'Threat Feeds',   hint:'', url:'{{ url_for("feeds_page") }}' },
+  { g:'Navigation', icon:'fa-earth-europe',  label:'Overview',       hint:'', url:'{{ url_for("overview_page") }}' },
+  { g:'Navigation', icon:'fa-sliders',       label:'{{ "Settings" if lang=="en" else "Paramètres" }}', hint:'', url:'{{ url_for("settings_page") }}' },
+  { g:'Navigation', icon:'fa-shield-halved', label:'Admin',          hint:'', url:'{{ url_for("admin_panel") }}' },
+  { g:'Navigation', icon:'fa-building',      label:'Tenants',        hint:'', url:'{{ url_for("tenants_page") }}' },
+  { g:'Navigation', icon:'fa-users-gear',    label:'{{ "Groups" if lang=="en" else "Groupes" }}', hint:'', url:'{{ url_for("groups_page") }}' },
+  { g:'Navigation', icon:'fa-triangle-exclamation', label:'CVE Watch', hint:'', url:'{{ url_for("cve_page") }}' },
+  { g:'Navigation', icon:'fa-clipboard-list', label:'{{ "Audit Log" if lang=="en" else "Journal d\'audit" }}', hint:'', url:'{{ url_for("audit_log_page") }}' },
+  { g:'Navigation', icon:'fa-key',           label:'{{ "API Tokens" if lang=="en" else "Jetons API" }}', hint:'', url:'{{ url_for("api_tokens_page") }}' },
+  {% endif %}
+  // ── Actions ──
+  { g:'Actions', icon:'fa-cloud-arrow-up', label:'{{ "Upload evidence" if lang=="en" else "Uploader une preuve" }}', hint:'', action:() => { location.href='{{ url_for("forensic_hub") }}'; } },
+  { g:'Actions', icon:'fa-moon',           label:'{{ "Toggle theme" if lang=="en" else "Basculer le thème" }}',     hint:'g t', action:() => toggleTheme() },
+  { g:'Actions', icon:'fa-language',       label:'{{ "Switch language" if lang=="en" else "Changer de langue" }}',  hint:'', action:() => switchLang() },
+  {% if current_user.role == 'admin' %}
+  { g:'Actions', icon:'fa-rotate',         label:'{{ "Pull threat feeds now" if lang=="en" else "Mettre à jour les feeds" }}', hint:'', action:() => titanPullFeeds() },
+  {% endif %}
+  { g:'Actions', icon:'fa-keyboard',       label:'{{ "Keyboard shortcuts" if lang=="en" else "Raccourcis clavier" }}', hint:'?', action:() => { cmdkClose(); openOverlay('shortcuts-help'); } },
+  { g:'Actions', icon:'fa-arrow-right-from-bracket', label:'{{ "Sign out" if lang=="en" else "Déconnexion" }}', hint:'', url:'{{ url_for("logout") }}' },
+];
+
+let _cmdkItems = [];      // items actuellement affichés (commandes + machines)
+let _cmdkActive = 0;
+let _cmdkSearchTimer = null;
+
+function openOverlay(id){ const o=document.getElementById(id); if(o) o.classList.add('open'); }
+function closeOverlay(id){ const o=document.getElementById(id); if(o) o.classList.remove('open'); }
+
+function cmdkOpen() {
+    const o = document.getElementById('cmdk');
+    if (!o) return;
+    o.classList.add('open');
+    const inp = document.getElementById('cmdk-input');
+    inp.value = ''; cmdkRender('');
+    setTimeout(() => inp.focus(), 30);
+}
+function cmdkClose() { closeOverlay('cmdk'); }
+
+function cmdkRender(query) {
+    const q = (query || '').toLowerCase().trim();
+    const filtered = q
+        ? TITAN_COMMANDS.filter(c => c.label.toLowerCase().includes(q) || c.g.toLowerCase().includes(q))
+        : TITAN_COMMANDS;
+    _cmdkItems = filtered.slice();
+    _cmdkActive = 0;
+    paintCmdk(filtered, []);
+    // Recherche live de machines (asynchrone) si requête ≥ 2 caractères
+    if (q.length >= 2) {
+        clearTimeout(_cmdkSearchTimer);
+        _cmdkSearchTimer = setTimeout(async () => {
+            try {
+                const r = await fetch('/api/search?q=' + encodeURIComponent(q));
+                const d = await r.json();
+                const machines = (d.results || []).map(m => ({
+                    g: '{{ "Machines" if lang=="en" else "Machines" }}', icon:'fa-computer',
+                    label: m.hostname, hint: (m.ticket || m.tenant || ''), url: m.url
+                }));
+                if (document.getElementById('cmdk').classList.contains('open'))
+                    { _cmdkItems = filtered.concat(machines); paintCmdk(filtered, machines); }
+            } catch(e) {}
+        }, 200);
+    }
+}
+
+function paintCmdk(commands, machines) {
+    const list = document.getElementById('cmdk-list');
+    const all = commands.concat(machines);
+    if (!all.length) { list.innerHTML = '<div class="cmdk-empty">{{ "No result" if lang=="en" else "Aucun résultat" }}</div>'; return; }
+    let html = ''; let lastGroup = null;
+    all.forEach((it, i) => {
+        if (it.g !== lastGroup) { html += `<div class="cmdk-group">${it.g}</div>`; lastGroup = it.g; }
+        html += `<div class="cmdk-item${i===_cmdkActive?' active':''}" data-i="${i}" onclick="cmdkExec(${i})" onmouseenter="cmdkSetActive(${i})">
+            <span class="ci-ic"><i class="fa-solid ${it.icon}"></i></span>
+            <span class="ci-label">${it.label}</span>
+            ${it.hint ? `<span class="ci-hint">${it.hint}</span>` : ''}
+        </div>`;
+    });
+    list.innerHTML = html;
+}
+
+function cmdkSetActive(i) {
+    _cmdkActive = i;
+    document.querySelectorAll('.cmdk-item').forEach(el => el.classList.toggle('active', +el.dataset.i === i));
+}
+function cmdkMove(delta) {
+    if (!_cmdkItems.length) return;
+    _cmdkActive = (_cmdkActive + delta + _cmdkItems.length) % _cmdkItems.length;
+    cmdkSetActive(_cmdkActive);
+    const el = document.querySelector(`.cmdk-item[data-i="${_cmdkActive}"]`);
+    if (el) el.scrollIntoView({ block: 'nearest' });
+}
+function cmdkExec(i) {
+    const it = _cmdkItems[i];
+    if (!it) return;
+    cmdkClose();
+    if (it.action) it.action();
+    else if (it.url) window.location.href = it.url;
+}
+
+/* Pull des feeds depuis la palette (admin) */
+async function titanPullFeeds() {
+    toast('{{ "Updating threat feeds…" if lang=="en" else "Mise à jour des feeds…" }}', 'info');
+    try {
+        const r = await fetch('/api/feeds/pull', { method:'POST', headers:{'Content-Type':'application/json'}, body:'{}' });
+        const d = await r.json();
+        if (d.ok || r.ok) toast('{{ "Threat feeds updated" if lang=="en" else "Feeds mis à jour" }}', 'success');
+        else toast(d.error || 'Erreur', 'error');
+    } catch(e) { toast('{{ "Network error" if lang=="en" else "Erreur réseau" }}', 'error'); }
+}
+
+/* ── Raccourcis clavier globaux ── */
+let _gPressed = false, _gTimer = null;
+const _GO = {  // g + touche → navigation
+  d:'{{ url_for("dashboard") }}', f:'{{ url_for("forensic_hub") }}', y:'{{ url_for("yara_page") }}',
+  h:'{{ url_for("hunt_page") }}', c:'{{ url_for("canary_page") }}'
+};
+document.addEventListener('keydown', (e) => {
+    const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable;
+
+    // Ctrl/Cmd + K → palette
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        const o = document.getElementById('cmdk');
+        o && o.classList.contains('open') ? cmdkClose() : cmdkOpen();
+        return;
+    }
+    // Esc → ferme les overlays
+    if (e.key === 'Escape') { cmdkClose(); closeOverlay('shortcuts-help'); return; }
+
+    // Navigation dans la palette ouverte
+    const cmdkOpenNow = document.getElementById('cmdk')?.classList.contains('open');
+    if (cmdkOpenNow) {
+        if (e.key === 'ArrowDown') { e.preventDefault(); cmdkMove(1); }
+        else if (e.key === 'ArrowUp') { e.preventDefault(); cmdkMove(-1); }
+        else if (e.key === 'Enter')  { e.preventDefault(); cmdkExec(_cmdkActive); }
+        return;
+    }
+
+    if (typing) return;  // ne pas capturer pendant la saisie
+
+    // "/" → focus recherche
+    if (e.key === '/') { e.preventDefault(); document.getElementById('global-search')?.focus(); return; }
+    // "?" → aide raccourcis
+    if (e.key === '?') { e.preventDefault(); openOverlay('shortcuts-help'); return; }
+
+    // séquence "g" puis touche
+    if (_gPressed) {
+        _gPressed = false; clearTimeout(_gTimer);
+        if (e.key.toLowerCase() === 't') { toggleTheme(); return; }
+        const dest = _GO[e.key.toLowerCase()];
+        if (dest) { window.location.href = dest; return; }
+    }
+    if (e.key.toLowerCase() === 'g') { _gPressed = true; _gTimer = setTimeout(() => _gPressed = false, 900); }
+});
+
+/* Fermer les overlays au clic sur le fond */
+['cmdk','shortcuts-help'].forEach(id => {
+    const o = document.getElementById(id);
+    if (o) o.addEventListener('click', (e) => { if (e.target === o) o.classList.remove('open'); });
+});
+document.getElementById('cmdk-input')?.addEventListener('input', (e) => cmdkRender(e.target.value));
+{% endif %}
 </script>
 
 {% block scripts %}{% endblock %}
